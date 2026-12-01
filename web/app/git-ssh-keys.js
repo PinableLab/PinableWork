@@ -68,8 +68,8 @@ function openGitSSHKeys(remote = '', options = {}) {
       <h2 id="gitSSHKeyTitle">Git SSH 密钥</h2>
       <button type="button" class="credential-btn ghost icon" data-ssh-key-close aria-label="关闭">${credentialGlyph('close', 16)}</button>
     </header>
-    <p class="git-ssh-description">支持 Gitea、GitLab 等代码托管服务。每个 SSH 主机和端口配置一把个人密钥，匹配的仓库自动共用。</p>
-    <p class="git-ssh-description">先将公钥添加到 Gitea 等服务的账号设置，保存对应私钥后，在项目中添加仓库的 SSH 克隆地址。此入口仅支持 Git 克隆和推送，不提供 OAuth 登录、Issue 同步或自动创建 PR。</p>
+    <p class="git-ssh-description">支持 GitHub、GitLab、Gitea 等代码托管服务。每个 SSH 主机和端口配置一把个人密钥，匹配的仓库自动共用。</p>
+    <p class="git-ssh-description">先将公钥添加到对应代码托管平台的账号设置，保存对应私钥后，在项目中添加仓库的 SSH 克隆地址。此入口仅支持 Git 克隆和推送，不提供 OAuth 登录、Issue 同步或自动创建 PR。</p>
     <p class="git-ssh-description">SSH 密钥用于克隆和推送；创建 PR/MR 需要访问令牌</p>
     <p class="git-ssh-status" role="status">正在读取密钥…</p>
     <div class="git-ssh-key-list"></div>
@@ -114,7 +114,7 @@ function openGitSSHKeys(remote = '', options = {}) {
     }).join('');
   }
 
-  function openForm(key, prefill) {
+  function openForm(key, prefill, defaults) {
     editing = key;
     deleting = '';
     renderList();
@@ -122,8 +122,8 @@ function openGitSSHKeys(remote = '', options = {}) {
     form.hidden = false;
     add.hidden = true;
     form.querySelector('h3').textContent = key ? '编辑密钥' : '添加密钥';
-    name.value = key?.name || prefill?.host || '';
-    host.value = key?.host || prefill?.host || '';
+    name.value = key?.name || prefill?.host || defaults?.defaultName || '';
+    host.value = key?.host || prefill?.host || defaults?.defaultHost || '';
     host.readOnly = !!key;
     privateKey.required = !key;
     privateKey.placeholder = key ? '留空保留现有私钥' : '粘贴完整的 OpenSSH 或 PEM 私钥';
@@ -210,7 +210,7 @@ function openGitSSHKeys(remote = '', options = {}) {
       openForm(existing || null, repository);
     } else {
       const selected = keys.find(key => key.id === options.id);
-      if (selected || options.add) openForm(selected || null, null);
+      if (selected || options.add) openForm(selected || null, null, options);
     }
   }).catch(error => setStatus(error.message, true));
 }
