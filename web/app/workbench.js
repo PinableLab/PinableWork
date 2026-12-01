@@ -729,12 +729,56 @@ function credentialRowHTML(kind,user){
   return `<div class="credential-row${on?' is-configured':''}${open?' is-open':''}" data-credential-row="${kind.key}">${credentialRowMainHTML(kind,user)}<div class="credential-editor"${open?'':' inert'}><div><div class="credential-editor-inner">${editor}</div></div></div></div>`;
 }
 const GIT_ADD_OPTIONS=[
-  {id:'gitToken',name:'GitHub',logo:'github',monochrome:true},
+  {id:'gitToken',name:'GitHub',logo:'github',monochrome:true,sshHost:'github.com'},
   {id:'gitSshKey',name:'Gitea / Git SSH',icon:'key'},
-  {id:'gitlab',name:'GitLab',logo:'gitlab',monochrome:true},
+  {id:'gitlab',name:'GitLab',logo:'gitlab',monochrome:true,sshHost:'gitlab.com'},
   {id:'github',name:'GitHub Enterprise',logo:'github',monochrome:true},
   {id:'other',name:'其他 Git',icon:'globe'},
 ];
+// Hosting provider and Git transport are independent. SSH keys continue to
+// use the existing user + host + port scope, regardless of this menu choice.
+function openGitAddConfiguration(key){
+  const provider=GIT_ADD_OPTIONS.find(item=>item.id===key);
+  if(!provider||!state.currentUser?.id||state.currentUser.isGuest)return;
+  if(key==='gitSshKey')return openGitSSHKeys('',{add:true});
+  if($('#gitAddMethodDialog')?.open)return;
+  const opener=document.activeElement;
+  const dialog=document.createElement('dialog');
+  dialog.id='gitAddMethodDialog';
+  dialog.className='git-ssh-dialog';
+  dialog.setAttribute('aria-labelledby','gitAddMethodTitle');
+  const httpsLabel=key==='gitToken'?'GitHub 授权 / 访问令牌':'HTTPS 访问令牌';
+  dialog.innerHTML=`
+    <header class="git-ssh-dialog-head">
+      <h2 id="gitAddMethodTitle">新增 ${escapeHTML(provider.name)} 配置</h2>
+      <button type="button" class="credential-btn ghost icon" data-git-add-close aria-label="关闭">${credentialGlyph('close',16)}</button>
+    </header>
+    <p class="git-ssh-description">选择连接方式。Git SSH 用于克隆和推送；创建 PR/MR 仍需授权或访问令牌。</p>
+    <footer class="git-ssh-form-actions">
+      <button type="button" class="credential-btn secondary" data-git-add-method="https">${httpsLabel}</button>
+      <button type="button" class="credential-btn primary" data-git-add-method="ssh">Git SSH</button>
+    </footer>`;
+  let method='';
+  dialog.addEventListener('close',()=>{
+    dialog.remove();
+    (opener?.isConnected?opener:$('#credentialPanel [data-credential-add-menu="platform"]'))?.focus({preventScroll:true});
+    if(method==='ssh')openGitSSHKeys('',{add:true,defaultName:provider.name,defaultHost:provider.sshHost});
+    if(method==='https'){
+      if(key==='gitToken')openCredentialWizard(key);
+      else openGitHTTPCredentials({platform:key,add:true});
+    }
+  });
+  dialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation()});
+  dialog.onclick=event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    method=button.dataset.gitAddMethod||'';
+    if(method||'gitAddClose' in button.dataset)dialog.close();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  hydrateCredentialIcons(dialog);
+}
 function credentialOptionHTML({id,name,logo,monochrome,icon},selected){
   const file=logo&&(logo.endsWith('.png')?logo:logo+'.svg');
   return `<option value="${escapeHTML(id)}"${id===selected?' selected':''}${file?` data-brand="${escapeHTML(file)}"`:''}${monochrome?' data-brand-monochrome':''}${icon?` data-option-icon="${escapeHTML(icon)}"`:''}>${escapeHTML(name)}</option>`;
@@ -1231,9 +1275,8 @@ function bindCredentialPanel(panel){
       select.value='';
       if(!key)return;
       select.focus();
-      if(select.dataset.credentialAddMenu==='model'||key==='gitToken')openCredentialWizard(key);
-      else if(key==='gitSshKey')openGitSSHKeys('',{add:true});
-      else if(key)openGitHTTPCredentials({platform:key,add:true});
+      if(select.dataset.credentialAddMenu==='model')openCredentialWizard(key);
+      else openGitAddConfiguration(key);
       return;
     }
   };

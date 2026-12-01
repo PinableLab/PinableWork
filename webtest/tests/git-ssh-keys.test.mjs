@@ -195,3 +195,82 @@ test('Gitea is directly after GitHub in the add menu and opens host-scoped SSH s
   assert.equal(form.elements.privateKey.value, '');
   assert.match(dialog.textContent, /gitea.example.org:2222/);
 });
+
+const addGitConfig = (app, key) => {
+  const select = app.document.querySelector('[data-credential-add-menu="platform"]');
+  const index = [...select.options].findIndex(option => option.value === key);
+  assert.notEqual(index, -1);
+  Object.getOwnPropertyDescriptor(app.window.HTMLSelectElement.prototype, 'selectedIndex').set.call(select, index);
+  select.dispatchEvent(new app.window.Event('change', {bubbles:true}));
+};
+
+test('GitHub, GitLab, Enterprise and other Git settings use the same SSH key form', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  app.evaluate(`
+    state.currentUser={...state.data.users[0],id:1,isGuest:false,gitSshKeyConfigured:false};
+    state.data.users=[state.currentUser];
+    renderPersonalSettings();
+  `);
+  const endpoint = '/api/users/1/git-ssh-keys';
+  let keys = [];
+  app.router.get(endpoint, () => keys);
+  app.router.put(endpoint, ({body}) => {
+    keys = [...keys,{id:'ssh-'+keys.length, name:body.name, host:body.host}];
+    return keys;
+  });
+  for (const [key,name,defaultHost,host] of [
+    ['gitToken','GitHub','github.com','github.com'],
+    ['gitlab','GitLab','gitlab.com','gitlab.example.org:2222'],
+    ['github','GitHub Enterprise','','enterprise.example.org:2222'],
+    ['other','其他 Git','','forge.example.org'],
+  ]) {
+    const before = app.router.calls.length;
+    addGitConfig(app,key);
+    const methods = app.document.querySelector('#gitAddMethodDialog');
+    assert.match(methods.querySelector('h2').textContent,new RegExp(name));
+    assert.ok(methods.querySelector('[data-git-add-method="https"]'));
+    methods.querySelector('[data-git-add-method="ssh"]').click();
+    await settle(6);
+    const ssh = app.document.querySelector('#gitSSHKeyDialog');
+    assert.ok(ssh);
+    assert.equal(app.document.querySelector('#gitAddMethodDialog'),null);
+    const form = ssh.querySelector('form');
+    assert.equal(form.elements.name.value,name);
+    assert.equal(form.elements.host.value,defaultHost);
+    assert.equal(form.elements.host.readOnly,false);
+    form.elements.host.value = host;
+    form.elements.privateKey.value = 'test-only-private-key';
+    form.dispatchEvent(new app.window.Event('submit',{bubbles:true,cancelable:true}));
+    await settle(6);
+    const writes = app.router.calls.slice(before).filter(call => call.method === 'PUT');
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].path,endpoint);
+    assert.deepEqual(writes[0].body,{name,host,privateKey:'test-only-private-key'});
+    assert.equal(form.elements.privateKey.value,'');
+    ssh.querySelector('[data-ssh-key-close]').click();
+  }
+});
+
+test('GitHub authorization and GitLab HTTPS token setup remain available', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  app.router.get('/api/users/1/git-http-credentials', []);
+  app.evaluate(`
+    state.currentUser={...state.data.users[0],id:1,isGuest:false,gitSshKeyConfigured:false,gitHubCredentialConfigured:false};
+    state.data.users=[state.currentUser];
+    renderPersonalSettings();
+  `);
+  addGitConfig(app,'gitlab');
+  app.document.querySelector('[data-git-add-method="https"]').click();
+  await settle(6);
+  const https=app.document.querySelector('#gitHTTPCredentialDialog');
+  assert.equal(https.querySelector('form').elements.platform.value,'gitlab');
+  https.querySelector('[data-http-cred-close]').click();
+  addGitConfig(app,'gitToken');
+  app.document.querySelector('[data-git-add-method="https"]').click();
+  await settle(6);
+  assert.ok(app.document.querySelector('#credentialWizard [data-github-method="oauth"]'));
+  assert.ok(app.document.querySelector('#credentialWizard [data-github-method="manual"]'));
+  assert.equal(app.document.querySelector('#gitSSHKeyDialog'),null);
+});
