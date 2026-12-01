@@ -33,8 +33,8 @@ globalThis.LoopForgeGitSSH = function parseSSHRepository(raw) {
   if (!name) return null;
   const endpoint = globalThis.LoopForgeGitSSHHost(`${host}:${port}`);
   if (!endpoint) return null;
-  // git@github.com: stays a GitHub repository (HTTPS + token, automatic PRs),
-  // the same as on the server; only an explicit provider "ssh" uses SSH there.
+  // An explicitly pasted SSH clone address uses SSH even on a known host.
+  // HTTPS web URLs and the github: shorthand still use their existing provider.
   return { provider: 'ssh', host: endpoint, project: `${host.toLowerCase()}${port === '22' ? '' : ':' + port}/${segments.join('/')}`, name, cloneUrl, webUrl: '' };
 };
 
