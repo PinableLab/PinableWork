@@ -30,7 +30,7 @@ func TestDesktopProbeRevocationWinsOverConcurrentHeartbeatAndEnqueue(t *testing.
 	start := make(chan struct{})
 	beat := make(chan error, 1)
 	create := make(chan error, 1)
-	go func() { <-start; beat <- s.RunnerHeartbeat(runner.ID, runner.Runtimes, "", now, future) }()
+	go func() { <-start; beat <- s.RunnerHeartbeat(runner.ID, runner.Runtimes, "", false, now, future) }()
 	go func() { <-start; create <- s.PutRunnerTask(task) }()
 	close(start)
 	if err := s.DeregisterRunner(runner.ID, now); err != nil {
@@ -45,7 +45,7 @@ func TestDesktopProbeRevocationWinsOverConcurrentHeartbeatAndEnqueue(t *testing.
 	if _, ok := s.RunnerSessionByHash(runner.SessionTokenHash); ok {
 		t.Fatal("revoked registration came back")
 	}
-	if err := s.RunnerHeartbeat(runner.ID, runner.Runtimes, "", now, future); !errors.Is(err, ErrRunnerNotFound) {
+	if err := s.RunnerHeartbeat(runner.ID, runner.Runtimes, "", false, now, future); !errors.Is(err, ErrRunnerNotFound) {
 		t.Fatalf("stale heartbeat: %v", err)
 	}
 	for _, saved := range s.RunnerTasks() {
@@ -67,7 +67,7 @@ func TestDesktopProbeExpiredSessionCannotRenew(t *testing.T) {
 		if _, ok := s.RunnerSessionByHash(runner.SessionTokenHash); ok {
 			t.Fatalf("accepted invalid expiry %v", expiry)
 		}
-		if err := s.RunnerHeartbeat(runner.ID, nil, "", now, now.Add(time.Hour)); !errors.Is(err, ErrRunnerNotFound) {
+		if err := s.RunnerHeartbeat(runner.ID, nil, "", false, now, now.Add(time.Hour)); !errors.Is(err, ErrRunnerNotFound) {
 			t.Fatalf("renewed invalid expiry %v: %v", expiry, err)
 		}
 	}

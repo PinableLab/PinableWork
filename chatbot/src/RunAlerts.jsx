@@ -11,6 +11,7 @@ import HarnessIcon from "./HarnessIcon";
 import {
   credentialGuide,
   credentialHint,
+  credentialFieldConfigured,
   openCredentialSettings,
 } from "./credentials";
 import { runProblems } from "./runs.js";
@@ -39,7 +40,7 @@ function openRunPage(runId) {
 const prefersReducedMotion = () =>
   !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-// RunAlerts surfaces failed and waiting SOP nodes of this conversation in the
+// RunAlerts surfaces failed and waiting LOOP nodes of this conversation in the
 // message stream, so nobody has to open the node panel to learn that a run is
 // stuck, why, and what fixes it.
 export default function RunAlerts({
@@ -171,9 +172,7 @@ function RunAlert({
     : null;
   const ownerName =
     owner?.chineseName || owner?.name || owner?.loginName || "运行责任人";
-  const flag = hint ? `${hint.field}Configured` : "";
-  const configured =
-    mine && hint && !!(users.find((u) => u.id === user?.id) || user)?.[flag];
+  const configured = mine && hint && credentialFieldConfigured(users.find((u) => u.id === user?.id) || user, hint.field);
   // The engine says 未配置 when the token was absent at failure time; a token
   // present now was then added afterwards and a retry is all that is left.
   const fixedSince = configured && /未配置/.test(item.reason);
@@ -226,7 +225,7 @@ function RunAlert({
             <span className="run-alert-tag">{tag}</span>
           </div>
           <span className="run-alert-meta">
-            {run.workflowSnapshot?.name || "SOP 运行"} · <code>{run.id}</code>
+            {run.workflowSnapshot?.name || "LOOP 运行"} · <code>{run.id}</code>
           </span>
         </div>
         <IconButton
