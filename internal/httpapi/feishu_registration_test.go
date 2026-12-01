@@ -124,7 +124,12 @@ func TestFeishuRegistrationHTTPAuthorizationAndDisabledSave(t *testing.T) {
 	}
 	// 成员资格在注册后撤销，后续轮询和保存都必须重新检查。
 	fake.owner = users["member"].ID
-	// PutProject treats nil as a settings-only update and preserves membership.
+	// Replace the roster using the upstream concurrency token, rather than
+	// weakening the authorization recheck exercised by the following calls.
+	project, ok := s.Project(project.ID)
+	if !ok {
+		t.Fatal("fixture project missing")
+	}
 	project.Members = []domain.ProjectMember{}
 	if err := s.PutProject(project); err != nil {
 		t.Fatal(err)
