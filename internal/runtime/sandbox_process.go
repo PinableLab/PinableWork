@@ -483,6 +483,11 @@ func seatbeltProfileCommand(workspace string, requirements SandboxRequirements) 
 	// The cache is private to the host side even when a sandbox has access
 	// to the host's temporary directory.
 	b.WriteString(`(deny file-read* file-write* (regex #"^(/private)?/tmp/[.]loopforge-repository-cache-[0-9]+(/|$)"))` + "\n")
+	if root, _ := dockerRepositoryCacheRoot.Load().(string); root != "" {
+		for _, variant := range seatbeltPathVariants(filepath.Dir(root)) {
+			fmt.Fprintf(&b, "(deny file-read* file-write* (subpath %s))\n", strconv.Quote(variant))
+		}
+	}
 	if gitTools, err := nativeGitToolsRoot(); err == nil {
 		for _, path := range seatbeltPathVariants(gitTools) {
 			fmt.Fprintf(&b, "(deny file-write* (subpath %s))\n", strconv.Quote(path))
@@ -628,6 +633,13 @@ func bwrapArgsCommand(workspace string, requirements SandboxRequirements) ([]str
 	}
 	if gitTools, err := nativeGitToolsRoot(); err == nil {
 		args = append(args, "--ro-bind-try", gitTools, gitTools)
+	}
+	if root, _ := dockerRepositoryCacheRoot.Load().(string); root != "" {
+		// Native agents on the same executor must not read Docker's cache.
+		parent := filepath.Dir(root)
+		if info, err := os.Stat(parent); err == nil && info.IsDir() {
+			args = append(args, "--tmpfs", parent, "--remount-ro", parent)
+		}
 	}
 	return append(args, "--"), nil
 }
