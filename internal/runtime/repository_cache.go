@@ -15,12 +15,15 @@ import (
 )
 
 var repositoryCacheRoot atomic.Value
+var dockerRepositoryCacheRoot atomic.Value
 
-// SetRepositoryCacheRoot uses a private host temporary directory. The cache
-// is outside the workspaces and hidden by native sandboxes. Namespacing by
-// workspace root keeps repository IDs from different deployments separate.
+// SetRepositoryCacheRoot configures host-only caches outside the workspaces.
+// Native caches stay in the temporary directory hidden by native sandboxes.
+// Docker caches live beside the workspace root, on the same persistent data
+// mount in Compose, and are never mounted into the run containers.
 func SetRepositoryCacheRoot(workspaceRoot string) error {
 	repositoryCacheRoot.Store("")
+	dockerRepositoryCacheRoot.Store("")
 	if strings.TrimSpace(workspaceRoot) == "" {
 		return nil
 	}
@@ -29,10 +32,25 @@ func SetRepositoryCacheRoot(workspaceRoot string) error {
 		return err
 	}
 	parent := fmt.Sprintf("/tmp/.loopforge-repository-cache-%d", os.Geteuid())
-	if err := os.Mkdir(parent, 0o700); err != nil && !os.IsExist(err) {
+	if err := privateRepositoryCacheDirectory(parent); err != nil {
 		return err
 	}
-	info, err := os.Lstat(parent)
+	scope := sha256.Sum256([]byte(workspace))
+	namespace := fmt.Sprintf("%x", scope[:16])
+	dockerParent := filepath.Join(filepath.Dir(workspace), fmt.Sprintf(".loopforge-repository-cache-%d", os.Geteuid()))
+	if err := privateRepositoryCacheDirectory(dockerParent); err != nil {
+		return err
+	}
+	repositoryCacheRoot.Store(filepath.Join(parent, namespace))
+	dockerRepositoryCacheRoot.Store(filepath.Join(dockerParent, namespace))
+	return nil
+}
+
+func privateRepositoryCacheDirectory(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
 	if err != nil {
 		return err
 	}
@@ -40,8 +58,6 @@ func SetRepositoryCacheRoot(workspaceRoot string) error {
 	if !ok || int(stat.Uid) != os.Geteuid() || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("repository cache directory must be private and owned by the running user")
 	}
-	scope := sha256.Sum256([]byte(workspace))
-	repositoryCacheRoot.Store(filepath.Join(parent, fmt.Sprintf("%x", scope[:16])))
 	return nil
 }
 
@@ -62,8 +78,13 @@ func NativeSandboxDriver(driver string) bool {
 }
 
 // WithRepositoryCacheFor lets checkouts for a workspace in driver start from
-// the host repository cache. Docker workspaces still use the remote.
+// the host repository cache. Docker uses a persistent, host-only cache;
+// workspace Git commands and borrowed checkouts keep their sandbox routing.
 func WithRepositoryCacheFor(ctx context.Context, driver string) context.Context {
+	if strings.TrimSpace(driver) == domain.SandboxDriverDocker {
+		root, _ := dockerRepositoryCacheRoot.Load().(string)
+		return gitwork.WithRepositoryCache(ctx, root)
+	}
 	if !NativeSandboxDriver(driver) {
 		return ctx
 	}
