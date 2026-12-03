@@ -20,7 +20,7 @@ func limitDesktopProbeSession(c *gin.Context) {
 	}
 	route := strings.TrimPrefix(c.FullPath(), "/api")
 	switch c.Request.Method + " " + route {
-	case "POST /runners/deregister", "POST /runners/disconnect", "POST /runners/heartbeat", "POST /runners/tasks/claim",
+	case "POST /runners/desktop/projects", "POST /runners/deregister", "POST /runners/disconnect", "POST /runners/heartbeat", "POST /runners/tasks/claim",
 		"GET /runners/tasks/:id", "GET /runners/tasks/:id/control", "GET /runners/tasks/:id/events",
 		"POST /runners/tasks/:id/start", "POST /runners/tasks/:id/lease/renew",
 		"POST /runners/tasks/:id/events", "POST /runners/tasks/:id/complete":
