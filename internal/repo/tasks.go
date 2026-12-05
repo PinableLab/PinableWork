@@ -19,6 +19,34 @@ func (r *TasksRepo) Tasks() []domain.Task {
 	return out
 }
 
+// LatestTaskForRun looks up the run using the indexed column written with its
+// payload. Match the decoded ID again because SQL collations can ignore case.
+func (r *TasksRepo) LatestTaskForRun(runID string) (domain.Task, bool) {
+	var latest domain.Task
+	found, tied := false, false
+	for _, task := range payloadList[domain.Task](r.DB, "tasks", "run_id = ?", runID) {
+		if task.RunID != runID {
+			continue
+		}
+		if !found || task.CreatedAt.After(latest.CreatedAt) {
+			latest, found, tied = task, true, false
+		} else if task.CreatedAt.Equal(latest.CreatedAt) {
+			tied = true
+		}
+	}
+	if tied {
+		// Preserve the existing list's tie precedence rather than relying
+		// on the order of a filtered index scan.
+		for _, task := range r.Tasks() {
+			if task.RunID == runID {
+				return task, true
+			}
+		}
+		return domain.Task{}, false
+	}
+	return latest, found
+}
+
 func (r *TasksRepo) Task(id string) (domain.Task, bool) {
 	return payloadOne[domain.Task](r.DB, "tasks", id)
 }
