@@ -2,8 +2,9 @@ package repo
 
 import (
 	"crypto/sha256"
-	"fmt"
+	"encoding/hex"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,13 +19,24 @@ import (
 func projectMembersVersion(ownerID int64, members []domain.ProjectMember) string {
 	ordered := append([]domain.ProjectMember(nil), members...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].UserID < ordered[j].UserID })
+	return orderedProjectMembersVersion(ownerID, ordered)
+}
+
+// orderedProjectMembersVersion uses the member order returned by project reads.
+func orderedProjectMembersVersion(ownerID int64, members []domain.ProjectMember) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "owner:%d\n", ownerID)
-	for _, member := range ordered {
+	var scratch [64]byte
+	line := append(scratch[:0], "owner:"...)
+	line = strconv.AppendInt(line, ownerID, 10)
+	_, _ = h.Write(append(line, '\n'))
+	for _, member := range members {
 		role, _ := domain.NormalizeProjectMemberRole(member.Role)
-		fmt.Fprintf(h, "%d:%s\n", member.UserID, role)
+		line = strconv.AppendInt(scratch[:0], member.UserID, 10)
+		line = append(line, ':')
+		line = append(line, role...)
+		_, _ = h.Write(append(line, '\n'))
 	}
-	return fmt.Sprintf("%x", h.Sum(nil))
+	return hex.EncodeToString(h.Sum(scratch[:0]))
 }
 
 func (r *ProjectsRepo) lockProjectInTx(tx *gorm.DB, id string) error {
@@ -42,7 +54,7 @@ func (r *ProjectsRepo) Projects() []domain.Project {
 	var memberRows []projectMemberRow
 	members := map[string][]domain.ProjectMember{}
 	if len(rows) > 0 {
-		_ = r.DB.Order("user_id").Find(&memberRows).Error
+		_ = r.DB.Select("project_id", "user_id", "role").Order("user_id").Find(&memberRows).Error
 		for _, member := range memberRows {
 			members[member.ProjectID] = append(members[member.ProjectID], domain.ProjectMember{UserID: member.UserID, Role: member.Role})
 		}
@@ -66,7 +78,7 @@ func (r *ProjectsRepo) Projects() []domain.Project {
 		if project.Members == nil {
 			project.Members = []domain.ProjectMember{}
 		}
-		project.MembersVersion = projectMembersVersion(project.OwnerID, project.Members)
+		project.MembersVersion = orderedProjectMembersVersion(project.OwnerID, project.Members)
 		out = append(out, project)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -101,7 +113,7 @@ func (r *ProjectsRepo) projectWithMembersInTx(tx *gorm.DB, id string) (domain.Pr
 		return domain.Project{}, err
 	}
 	project.Members = members
-	project.MembersVersion = projectMembersVersion(project.OwnerID, project.Members)
+	project.MembersVersion = orderedProjectMembersVersion(project.OwnerID, project.Members)
 	return project, nil
 }
 
