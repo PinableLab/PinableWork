@@ -4,9 +4,9 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"agentflow/internal/domain"
+	"agentflow/internal/keylock"
 )
 
 // Runner-side fencing remains valid if the API request times out: a task cannot
@@ -15,9 +15,8 @@ import (
 // The key is the run that owns the workspace directory, not the requesting
 // run: a child LOOP executes in its parent's checkout, so its tasks must fence
 // the parent's preparation, restore and snapshot (and vice versa).
-func (d *Daemon) workspaceGate(key string) *sync.RWMutex {
-	gate, _ := d.workspaceGates.LoadOrStore(key, &sync.RWMutex{})
-	return gate.(*sync.RWMutex)
+func (d *Daemon) workspaceGate(key string) keylock.Lock {
+	return d.workspaceGates.For(key)
 }
 
 // requestGateKey resolves the same owner runnerWorkspaceRoot resolves.
@@ -30,7 +29,7 @@ func requestGateKey(request domain.RunnerWorkspaceRequest) string {
 	return strings.TrimSpace(request.RunID)
 }
 
-func (d *Daemon) requestGate(request domain.RunnerWorkspaceRequest) *sync.RWMutex {
+func (d *Daemon) requestGate(request domain.RunnerWorkspaceRequest) keylock.Lock {
 	return d.workspaceGate(requestGateKey(request))
 }
 

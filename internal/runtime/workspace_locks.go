@@ -7,7 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sync"
+
+	"agentflow/internal/keylock"
 )
 
 // Parallel LOOP branches materialize and execute in one shared checkout. The
@@ -15,17 +16,16 @@ import (
 // per-Agent directories are serialized by the engine (one invocation per
 // Agent and checkout), so only state shared across Agents needs care.
 
-var workspaceLocks sync.Map // cleaned workspace path -> *sync.Mutex
+var workspaceLocks keylock.Table // cleaned workspace path
 
 func lockWorkspace(workspace string) func() {
 	key := filepath.Clean(workspace)
 	if abs, err := filepath.Abs(key); err == nil {
 		key = abs
 	}
-	value, _ := workspaceLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := value.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	lock := workspaceLocks.For(key)
+	lock.Lock()
+	return lock.Unlock
 }
 
 // refreshSharedControlDirectory rebuilds a control directory that concurrent

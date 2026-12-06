@@ -10,10 +10,10 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"agentflow/internal/domain"
 	"agentflow/internal/gitwork"
+	"agentflow/internal/keylock"
 	"agentflow/internal/runtime"
 )
 
@@ -79,17 +79,16 @@ func (d *Daemon) prepareTaskInvocation(ctx context.Context, workspace string, ta
 	})
 }
 
-var invocationWorkspaceLocks sync.Map // cleaned absolute workspace -> *sync.Mutex
+var invocationWorkspaceLocks keylock.Table // cleaned absolute workspace
 
 func lockInvocationWorkspace(workspace string) func() {
 	key := filepath.Clean(workspace)
 	if abs, err := filepath.Abs(key); err == nil {
 		key = abs
 	}
-	value, _ := invocationWorkspaceLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := value.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	lock := invocationWorkspaceLocks.For(key)
+	lock.Lock()
+	return lock.Unlock
 }
 
 // collectTaskOutputs reports the requested output files, the

@@ -20,6 +20,7 @@ import (
 
 	"agentflow/internal/domain"
 	"agentflow/internal/gitwork"
+	"agentflow/internal/keylock"
 	"agentflow/internal/procwatch"
 	"agentflow/internal/runtime"
 )
@@ -60,7 +61,7 @@ type Daemon struct {
 	workspacePreparation sync.Map
 	workspaceTerminals   runtime.TerminalPool
 	checkpointTransfers  runtime.CheckpointTransfers
-	workspaceGates       sync.Map // run ID -> *sync.RWMutex; fences manual writes locally
+	workspaceGates       keylock.Table // fences manual writes by run ID
 }
 
 type Config struct {
