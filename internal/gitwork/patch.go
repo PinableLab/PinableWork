@@ -10,7 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
+
+	"agentflow/internal/keylock"
 )
 
 // MaxPatchBytes bounds one repository-patch inventory; it matches the
@@ -365,17 +366,16 @@ func parseNumstatLine(line string) (path string, added, deleted int, binary, ok 
 	return path, added, deleted, false, true
 }
 
-var patchWorkspaceLocks sync.Map // cleaned absolute path -> *sync.Mutex
+var patchWorkspaceLocks keylock.Table // cleaned absolute path
 
 func lockPatchWorkspace(workspace string) func() {
 	key := filepath.Clean(workspace)
 	if abs, err := filepath.Abs(key); err == nil {
 		key = abs
 	}
-	value, _ := patchWorkspaceLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := value.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	lock := patchWorkspaceLocks.For(key)
+	lock.Lock()
+	return lock.Unlock
 }
 
 func isObjectID(s string) bool {
