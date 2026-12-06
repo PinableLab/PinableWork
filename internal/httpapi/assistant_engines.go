@@ -439,8 +439,9 @@ type assistantDiscoveredModel struct {
 }
 
 type assistantDiscoveryEntry struct {
-	models  []assistantDiscoveredModel
-	expires time.Time
+	models     []assistantDiscoveredModel
+	expires    time.Time
+	staleUntil time.Time // zero for entries that must not be served stale
 }
 
 const (
@@ -451,7 +452,7 @@ const (
 )
 
 var (
-	assistantDiscoveryCache sync.Map // sha256(engine, baseURL, key) -> assistantDiscoveryEntry
+	assistantDiscoveryCache modelDiscoveryCache // sha256(engine, baseURL, key) -> assistantDiscoveryEntry
 	// assistantEngineDiscover is a variable so tests can stub the network.
 	assistantEngineDiscover = discoverAssistantEngineModels
 )
@@ -471,17 +472,15 @@ func invalidateAssistantEngineDiscoveryCache(user domain.User) {
 		if assistantEngineAnthropicModels(engine, protocol) {
 			protocol = runtime.AgentCLIProtocolMessages
 		}
-		assistantDiscoveryCache.Delete(assistantDiscoveryKey(protocol, key, baseURL))
+		assistantDiscoveryCache.delete(assistantDiscoveryKey(protocol, key, baseURL))
 	}
 }
 
 func cachedAssistantEngineDiscovery(ctx context.Context, protocol, apiKey, baseURL string) []assistantDiscoveredModel {
 	cacheKey := assistantDiscoveryKey(protocol, apiKey, baseURL)
 	now := time.Now()
-	if cached, ok := assistantDiscoveryCache.Load(cacheKey); ok {
-		if entry := cached.(assistantDiscoveryEntry); now.Before(entry.expires) {
-			return entry.models
-		}
+	if entry, ok := assistantDiscoveryCache.load(cacheKey, now); ok {
+		return entry.models
 	}
 	ctx, cancel := context.WithTimeout(ctx, assistantDiscoveryTimeout)
 	defer cancel()
@@ -496,12 +495,13 @@ func cachedAssistantEngineDiscovery(ctx context.Context, protocol, apiKey, baseU
 	if err != nil || len(models) == 0 {
 		models, ttl = nil, assistantDiscoveryFailureTTL
 	}
-	assistantDiscoveryCache.Store(cacheKey, assistantDiscoveryEntry{models: models, expires: now.Add(ttl)})
+	completed := time.Now()
+	assistantDiscoveryCache.store(cacheKey, assistantDiscoveryEntry{models: models, expires: now.Add(ttl)}, completed)
 	return models
 }
 
 var (
-	assistantCursorModelsCache    sync.Map // sha256(key) -> assistantDiscoveryEntry
+	assistantCursorModelsCache    modelDiscoveryCache // sha256(key) -> assistantDiscoveryEntry
 	assistantCursorModelsInflight sync.Map
 	// assistantCursorModels is a variable so tests can stub cursor-agent.
 	assistantCursorModels = cursorAgentModels
@@ -514,13 +514,13 @@ var (
 func cachedCursorModels(apiKey string) ([]assistantDiscoveredModel, bool) {
 	sum := sha256.Sum256([]byte("cursor\x00" + apiKey))
 	cacheKey := hex.EncodeToString(sum[:])
-	var stale []assistantDiscoveredModel
-	if cached, ok := assistantCursorModelsCache.Load(cacheKey); ok {
-		entry := cached.(assistantDiscoveryEntry)
-		if time.Now().Before(entry.expires) {
+	now := time.Now()
+	var stale assistantDiscoveryEntry
+	if entry, ok := assistantCursorModelsCache.load(cacheKey, now); ok {
+		if now.Before(entry.expires) {
 			return entry.models, false
 		}
-		stale = entry.models
+		stale = entry
 	}
 	if _, running := assistantCursorModelsInflight.LoadOrStore(cacheKey, true); !running {
 		discover := assistantCursorModels
@@ -535,14 +535,25 @@ func cachedCursorModels(apiKey string) ([]assistantDiscoveredModel, bool) {
 					models = append(models, assistantDiscoveredModel{ID: model.ID, Name: model.Name, Efforts: model.Efforts, DefaultEffort: model.DefaultEffort})
 				}
 			}
-			ttl := assistantDiscoveryTTL
-			if err != nil || len(models) == 0 {
-				models, ttl = stale, assistantDiscoveryFailureTTL
+			now := time.Now()
+			entry := assistantDiscoveryEntry{
+				models: models, expires: now.Add(assistantDiscoveryTTL),
+				staleUntil: now.Add(assistantDiscoveryTTL + assistantCursorStaleTTL),
 			}
-			assistantCursorModelsCache.Store(cacheKey, assistantDiscoveryEntry{models: models, expires: time.Now().Add(ttl)})
+			if err != nil || len(models) == 0 {
+				entry = assistantDiscoveryEntry{expires: now.Add(assistantDiscoveryFailureTTL)}
+				if now.Before(stale.staleUntil) {
+					entry.models = stale.models
+					entry.staleUntil = stale.staleUntil
+					if entry.expires.After(entry.staleUntil) {
+						entry.expires = entry.staleUntil
+					}
+				}
+			}
+			assistantCursorModelsCache.store(cacheKey, entry, now)
 		}()
 	}
-	return stale, true
+	return stale.models, true
 }
 
 // saveCursorCatalog keeps the user's freshly listed Cursor models, folded

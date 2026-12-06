@@ -149,7 +149,7 @@ func TestAutomaticDiscoveryUsesSameEffortsForColdValidation(t *testing.T) {
 	ctx := context.Background()
 	user := domain.User{CodexAPIKey: "fixture-key", CodexBaseURL: gateway.URL}
 	key := assistantDiscoveryKey("", user.CodexAPIKey, user.CodexBaseURL)
-	t.Cleanup(func() { assistantDiscoveryCache.Delete(key) })
+	t.Cleanup(func() { assistantDiscoveryCache.delete(key) })
 	catalog, _ := assistantEngineModels(ctx, user, nil)
 	if !slices.ContainsFunc(catalog, func(model assistantModel) bool {
 		return model.ID == "codex:remote" && slices.Equal(model.Efforts, []string{"xhigh"})
@@ -157,7 +157,7 @@ func TestAutomaticDiscoveryUsesSameEffortsForColdValidation(t *testing.T) {
 		t.Fatalf("the picker did not expose the gateway capability: %+v", catalog)
 	}
 
-	assistantDiscoveryCache.Delete(key)
+	assistantDiscoveryCache.delete(key)
 	if err := validateAssistantEffort(ctx, user, "codex:remote", "xhigh"); err != nil {
 		t.Fatal(err)
 	}
