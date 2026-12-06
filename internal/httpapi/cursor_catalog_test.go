@@ -193,8 +193,5 @@ func TestCursorFamiliesSurviveRestart(t *testing.T) {
 }
 
 func clearCursorModelsCache() {
-	assistantCursorModelsCache.Range(func(key, _ any) bool {
-		assistantCursorModelsCache.Delete(key)
-		return true
-	})
+	assistantCursorModelsCache.clear()
 }
