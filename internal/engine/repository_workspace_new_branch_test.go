@@ -184,4 +184,42 @@ func TestPrepareRepositoryClonesFromRepositoryCache(t *testing.T) {
 	if _, ok := gitRevParse(ctx, workspace, "origin/feature/existing"); ok {
 		t.Fatal("platform checkout fetched branches outside its requested ref")
 	}
+	mustGit(t, workspace, "config", "user.email", "cache-test@example.com")
+	mustGit(t, workspace, "config", "user.name", "Cache Test")
+	mustGit(t, workspace, "commit", "--allow-empty", "-m", "work from cached checkout")
+	mustGit(t, workspace, "push", "-u", "origin", create.WorkBranch)
+	if got, err := gitC(ctx, workspace, "rev-parse", "--symbolic-full-name", "@{u}"); err != nil || strings.TrimSpace(got) != "refs/remotes/origin/"+create.WorkBranch {
+		t.Fatalf("cached checkout upstream = %q: %v", got, err)
+	}
+	if err := prepareRepository(ctx, workspace, create); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gitRevParse(ctx, workspace, "origin/feature/existing"); ok {
+		t.Fatal("normal resume fetched an unrelated branch")
+	}
+}
+
+func TestPrepareRepositoryFreshCloneUsesFetchedBaseline(t *testing.T) {
+	remote := newBranchRemote(t)
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	fetches := 0
+	ctx := gitwork.WithWorkspaceExecutor(t.Context(), func(_ context.Context, dir string, command gitwork.WorkspaceCommand) (string, error) {
+		if command.Args[0] == "fetch" {
+			fetches++
+		}
+		return gitwork.RunWorkspaceCommand(t.Context(), dir, command)
+	})
+	repository := domain.RepositoryContext{RepositoryID: "repo", CloneURL: remote, BaseBranch: "master"}
+	if err := prepareRepository(ctx, workspace, repository); err != nil {
+		t.Fatal(err)
+	}
+	if fetches != 0 {
+		t.Fatalf("fresh checkout fetched the baseline again %d times", fetches)
+	}
+	base, _ := gitRevParse(ctx, workspace, "refs/remotes/origin/master")
+	head, _ := gitRevParse(ctx, workspace, "HEAD")
+	baseline, err := os.ReadFile(gitwork.BaselinePath(workspace))
+	if err != nil || base == "" || head != base || string(baseline) != base {
+		t.Fatalf("unexpected checkout baseline: ref=%q HEAD=%q frozen=%q error=%v", base, head, baseline, err)
+	}
 }

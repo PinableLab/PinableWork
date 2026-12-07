@@ -81,6 +81,9 @@ func NativeSandboxDriver(driver string) bool {
 // the host repository cache. Docker uses a persistent, host-only cache;
 // workspace Git commands and borrowed checkouts keep their sandbox routing.
 func WithRepositoryCacheFor(ctx context.Context, driver string) context.Context {
+	if gitwork.HasWorkspaceExecutor(ctx) {
+		return ctx
+	}
 	if strings.TrimSpace(driver) == domain.SandboxDriverDocker {
 		root, _ := dockerRepositoryCacheRoot.Load().(string)
 		return gitwork.WithRepositoryCache(ctx, root)
