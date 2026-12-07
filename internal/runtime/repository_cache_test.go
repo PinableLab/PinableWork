@@ -34,6 +34,13 @@ func TestWithRepositoryCacheForSupportedDrivers(t *testing.T) {
 			t.Fatalf("%q workspace cache = %q, want %q", driver, got, want)
 		}
 	}
+	inside := gitwork.WithWorkspaceExecutor(context.Background(), func(context.Context, string, gitwork.WorkspaceCommand) (string, error) {
+		t.Fatal("cache selection should not execute commands")
+		return "", nil
+	})
+	if got := gitwork.RepositoryCacheFrom(WithRepositoryCacheFor(inside, domain.SandboxDriverDocker)); got != "" {
+		t.Fatalf("sandbox-managed checkout was given the host cache %q", got)
+	}
 }
 
 func preserveRepositoryCacheRoots(t *testing.T) {
