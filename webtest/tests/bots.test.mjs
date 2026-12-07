@@ -147,6 +147,9 @@ test('feishu bot is created read-only and confirms its enterprise', async (t) =>
   form.elements.channel.value = 'feishu';
   form.elements.channel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
+  assert.equal(host().querySelector('#botForm'), null, 'Feishu starts with QR setup');
+  host().querySelector('[data-feishu-qr="manual"]').click();
+  await settle(2);
   form = host().querySelector('#botForm');
   assert.match(host().textContent, /App ID/);
   assert.match(host().textContent, /只读查询/);
@@ -377,6 +380,9 @@ test('new bot form picks an executor and model and submits the concrete model', 
   form.elements.channel.value = 'feishu';
   form.elements.channel.dispatchEvent(new app.window.Event('change', { bubbles: true }));
   await settle(4);
+  assert.equal(host().querySelector('#botForm'), null, 'Feishu starts with QR setup');
+  host().querySelector('[data-feishu-qr="manual"]').click();
+  await settle(2);
   assert.match(host().textContent, /执行器与模型/);
   const executor = () => host().querySelector('#botModelPicker [data-feature-executor]');
   const model = () => host().querySelector('#botModelPicker [data-feature-model]');
