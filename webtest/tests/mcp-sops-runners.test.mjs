@@ -260,41 +260,81 @@ test('Desktop probe tracks its targeted task and resumes status checks without d
   assert.equal(ticks.length,0);
 });
 
-test('Desktop pairing issues fresh one-use codes and copies only the selected value', async (t) => {
+test('Desktop pairing automatically issues one code on refresh without touching the clipboard or the CLI code', async (t) => {
   const app = await loadApp({origin:'https://work.example.test'});
-  Object.defineProperty(app.window, 'isSecureContext', {configurable: true, value: true});
+  Object.defineProperty(app.window,'isSecureContext',{configurable:true,value:true});
   t.after(app.close);
   const field = id => app.document.getElementById(id);
   const copied = [];
   app.window.navigator.clipboard.writeText = async text => { copied.push(text) };
   let issued = 0;
   app.router.post('/api/runners/bind-codes', () => ({code:'bind-'+(++issued),expiresAt:'2099-01-01T00:00:00Z'}));
-  app.evaluate(`state.authRequired=true;state.currentUser={id:2};state.runnerBindCode={code:'existing-cli'};
-    renderRunnersView()`);
-  assert.equal(field('desktopPairAccessNote').hidden,false);
-  assert.equal(field('copyDesktopPairCode').hidden,true);
-  field('copyDesktopOrigin').click();
-  field('newDesktopPairCode').click();
-  field('newDesktopPairCode').click();
+  app.router.get('/api/runners', []);
+  app.router.get('/api/runners/default', {});
+  app.evaluate(`state.authRequired=true;state.currentUser={id:2};state.currentView='runners';state.runnerBindCode={code:'existing-cli',expiresAt:'2099-01-01T00:00:00Z'};
+    refreshRunners();refreshRunners(true);refreshRunners(true)`);
+  await settle();
+  assert.equal(field('desktopPairing').querySelectorAll('.runner-steps li').length,3);
+  assert.equal(field('desktopPairCode').textContent,'bind-1');
+  assert.equal(issued,1);
+  assert.deepEqual(copied,[]);
+  app.evaluate('refreshRunners(true)');
   await settle();
   assert.equal(issued,1);
-  assert.equal(field('desktopPairCode').textContent,'bind-1');
-  assert.deepEqual(copied,['https://work.example.test','bind-1']);
+  app.evaluate('refreshRunners()');
+  await settle();
+  assert.equal(issued,2);
+  assert.equal(field('desktopPairCode').textContent,'bind-2');
+  assert.deepEqual(copied,[]);
+  field('copyDesktopOrigin').click();
   field('copyDesktopPairCode').click();
-  assert.equal(copied.length,3);
+  await settle();
+  assert.deepEqual(copied,['https://work.example.test','bind-2']);
+  field('newDesktopPairCode').click();
   field('newDesktopPairCode').click();
   await settle();
-  assert.equal(field('desktopPairCode').textContent,'bind-2');
+  assert.equal(issued,3);
   assert.equal(field('bindToken').textContent,'existing-cli');
-  assert.doesNotMatch(field('desktopPairInstructions').textContent,/bind-2/);
-  app.evaluate('Date.now=()=>Date.parse("2100-01-01T00:00:00Z")');
-  field('copyDesktopPairCode').click();
-  assert.equal(field('copyDesktopPairCode').hidden,true);
+  assert.equal(field('desktopPairCode').textContent,'bind-3');
+  assert.deepEqual(copied,['https://work.example.test','bind-2','bind-3']);
+  app.evaluate('Date.now=()=>Date.parse("2100-01-01T00:00:00Z");renderRunnersView()');
+  assert.equal(field('copyDesktopPairCode').disabled,true);
   assert.match(field('desktopPairCode').textContent,/已过期/);
-  assert.deepEqual(copied,['https://work.example.test','bind-1','bind-1','bind-2']);
-  app.evaluate('state.currentUser={id:3,isGuest:true};renderRunnersView()');
+  app.evaluate('state.currentUser={id:3,isGuest:true};renderRunnersView();void ensureDesktopPairCode({renew:true})');
   assert.equal(field('desktopPairing').hidden,true);
   assert.equal(field('desktopPairCode').textContent,'尚未生成');
+  assert.equal(issued,3);
+});
+
+test('Desktop pairing clears stale identity and offers retry after issuing fails', async (t) => {
+  const app = await loadApp({origin:'https://work.example.test'});
+  t.after(app.close);
+  const field = id => app.document.getElementById(id);
+  let issued=0;
+  app.router.post('/api/runners/bind-codes', () => {
+    issued++;
+    return issued===1?{}:{code:'bind-live',expiresAt:'2099-01-01T00:00:00Z'};
+  });
+  app.evaluate('state.currentUser={id:7};void ensureDesktopPairCode()');
+  await settle();
+  assert.match(field('desktopPairCode').textContent,/生成失败/);
+  assert.ok(field('copyDesktopPairCode').disabled);
+  app.evaluate('void ensureDesktopPairCode();void ensureDesktopPairCode()');
+  assert.equal(issued,1);
+  app.evaluate('state.currentUser={id:8};void ensureDesktopPairCode()');
+  await settle();
+  assert.equal(field('desktopPairCode').textContent,'bind-live');
+  assert.equal(issued,2);
+});
+
+test('Desktop pairing never requests a code on insecure non-loopback HTTP', async (t) => {
+  const app = await loadApp({origin:'http://work.example.test'});
+  t.after(app.close);
+  app.evaluate('state.currentUser={id:7};renderRunnersView();void ensureDesktopPairCode({renew:true})');
+  await settle();
+  assert.equal(app.document.getElementById('desktopPairInstructions').hidden,true);
+  assert.equal(app.document.getElementById('desktopPairUnsupported').hidden,false);
+  assert.equal(app.router.calls.filter(c=>c.method==='POST'&&c.path==='/api/runners/bind-codes').length,0);
 });
 
 test('an owner can unpair an online Desktop independently of its latest runtime advertisement', async (t) => {

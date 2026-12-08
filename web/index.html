@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/sync.css?v=20261021schedule1">
   <link rel="stylesheet" href="/access.css?v=20261031v1">
   <link rel="stylesheet" href="/product-v3.css?v=20261030runs1">
-  <link rel="stylesheet" href="/product-v4.css?v=20261205runnercopy">
+  <link rel="stylesheet" href="/product-v4.css?v=20261208desktoppair">
   <link rel="stylesheet" href="/app/harness-ui.css?v=20261031req1">
   <link rel="stylesheet" href="/app/project-credentials.css">
   <link rel="stylesheet" href="/assistant-models.css">
@@ -857,17 +857,29 @@
             </div>
           </details>
         </div>
-        <details class="runner-desktop-pairing" id="desktopPairing">
-          <summary>配对 Pinable Desktop</summary>
-          <p>在装有 <code>work-bridge-probe</code> 且系统凭据库可用的电脑上，将一次性绑定码设为环境变量 <code>PINABLE_WORK_BIND_CODE</code>。每个码可用一次，10 分钟有效。</p>
-          <div class="runner-pair-field"><span>Work 地址</span><code id="desktopPairOrigin"></code><button id="copyDesktopOrigin" type="button" class="button ghost small">复制地址</button></div>
-          <div class="runner-pair-field"><span>绑定码</span><code id="desktopPairCode" role="status">尚未生成</code><button id="newDesktopPairCode" type="button" class="button ghost small">生成新码</button><button id="copyDesktopPairCode" type="button" class="button ghost small" hidden>复制绑定码</button></div>
+        <section class="runner-desktop-pairing" id="desktopPairing" aria-labelledby="desktopPairTitle" hidden>
+          <div class="panel-heading"><h2 id="desktopPairTitle">配对 Pinable Desktop</h2><span class="runner-platforms">团队项目</span></div>
+          <p id="desktopPairUnsupported" class="runner-command-note" hidden>请通过 HTTPS 打开 Work。本机测试可用 HTTP 回环 IP（如 127.0.0.1）。</p>
           <div id="desktopPairInstructions">
-            <p>将命令中的「地址」替换为上方 Work 地址。首次运行 <code>work-bridge-probe -mode pair -work-url 地址</code>，设备保存配对后离线。</p>
-            <p>每次验证时，在同一电脑运行 <code>work-bridge-probe -mode resume -work-url 地址</code>。待设备上线，用签发绑定码的管理员账号在下方找到相同设备 ID，点击「发起连接验证」。</p>
+            <ol class="runner-steps">
+              <li><span class="runner-step-no">1</span><div><b>打开 Pinable Desktop</b><small>项目 → 从 Work 同步</small></div></li>
+              <li><span class="runner-step-no">2</span><div><b>填入地址和绑定码</b><small>绑定码只能使用一次，10 分钟有效</small></div></li>
+              <li><span class="runner-step-no">3</span><div><b>读取项目并同步</b><small>选择团队项目和本地根目录，点击「同步到本机」</small></div></li>
+            </ol>
+            <div class="runner-pair-field">
+              <span>Work 地址</span><code id="desktopPairOrigin" data-i18n-data></code>
+              <button id="copyDesktopOrigin" type="button" class="button ghost small">复制地址</button>
+            </div>
+            <div class="runner-command-box runner-pair-code-box">
+              <pre class="mono"><span id="desktopPairCode" data-i18n-data>尚未生成</span></pre>
+              <button id="copyDesktopPairCode" type="button" class="button dark small" disabled>复制绑定码</button>
+            </div>
+            <div class="runner-command-foot">
+              <p class="runner-command-note">下方出现设备卡片即配对成功，离线不代表配对失败。</p>
+              <button id="newDesktopPairCode" type="button" class="button ghost small">换码并复制</button>
+            </div>
           </div>
-          <p id="desktopPairAccessNote" hidden>当前账号可管理自己的配对。要在此页面发起连接验证，请使用平台管理员账号生成绑定码并配对。</p>
-        </details>
+        </section>
       </div>
 
       <div id="runnerDispatchBar" class="runner-dispatch-bar panel">
