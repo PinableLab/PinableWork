@@ -3,7 +3,7 @@ module agentflow
 go 1.26.11
 
 require (
-	github.com/PinableAgents/mlog v0.0.23
+	github.com/PinableAgents/mlog v0.0.24
 	github.com/creack/pty v1.1.24
 	github.com/disintegration/imaging v1.6.2
 	github.com/gin-gonic/gin v1.12.0
