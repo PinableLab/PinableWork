@@ -25,6 +25,7 @@ import (
 	"agentflow/internal/preview"
 	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
+	"agentflow/internal/runtimelog"
 	"agentflow/internal/tracker"
 	"github.com/gin-gonic/gin"
 	"github.com/go-sql-driver/mysql"
@@ -110,8 +111,14 @@ func main() {
 		fmt.Println(image)
 		return
 	}
+	if *cliAction == "" && *cliProvider == "" && *credentialAction == "" {
+		// Early configuration failures should still be visible in the file sink.
+		role, _ := resolveRole(*roleFlag)
+		closeRuntimeLog := runtimelog.Init("agentflow", role, runtimelog.HomeLogDir(".agentflow"))
+		defer closeRuntimeLog()
+	}
 	if os.Getenv("AGENTFLOW_SESSION_SECRET") == "" && *cliAction == "" && *credentialAction == "" {
-		log.Fatal("AGENTFLOW_SESSION_SECRET is required; generate with openssl rand -hex 32")
+		runtimelog.Fatal("session_configuration", "AGENTFLOW_SESSION_SECRET is required; generate with openssl rand -hex 32")
 	}
 	if os.Getenv("AGENTFLOW_AUTH_REQUIRED") == "" {
 		os.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
@@ -130,13 +137,14 @@ func main() {
 	}
 	role, err := resolveRole(*roleFlag)
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("role_configuration", err)
 	}
 	root, err := resolveWorkspaceRoot(*workspaces)
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("workspace_configuration", err)
 	}
 	if err := runtime.SetRepositoryCacheRoot(root); err != nil {
+		runtimelog.Failure("repository_cache")
 		log.Printf("repository cache disabled: %v", err)
 	}
 	dsn := strings.TrimSpace(*mysqlDSN)
@@ -145,11 +153,11 @@ func main() {
 	}
 	s, err := repo.Open(dsn)
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("storage_open", err)
 	}
 	keyring, err := credcrypt.FromEnv()
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("credential_configuration", err)
 	}
 	s.SetCredentialKeyring(keyring)
 	if *credentialAction != "" {
@@ -166,7 +174,7 @@ func main() {
 	log.Printf("storage driver=%v database=%v role=%s", s.StorageInfo()["driver"], s.StorageInfo()["database"], role)
 	database, err := mysql.ParseDSN(dsn)
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("storage_configuration", err)
 	}
 	sandboxes := runtime.NewManagerWithLimit(root, *workerConcurrency)
 	sandboxes.ConfigureDockerImageCache(database.Net + "\x00" + database.Addr + "\x00" + database.DBName)
@@ -180,7 +188,7 @@ func main() {
 	if raw := strings.TrimSpace(os.Getenv("AGENTFLOW_RUN_LEASE_TTL")); raw != "" {
 		parsed, parseErr := time.ParseDuration(raw)
 		if parseErr != nil || parsed <= 0 {
-			log.Fatalf("invalid AGENTFLOW_RUN_LEASE_TTL %q", raw)
+			runtimelog.Fatal("run_lease_configuration", fmt.Errorf("invalid AGENTFLOW_RUN_LEASE_TTL %q", raw))
 		}
 		leaseTTL = parsed
 	}
@@ -189,7 +197,7 @@ func main() {
 		if raw := strings.TrimSpace(os.Getenv("AGENTFLOW_EXECUTE_RUNS")); raw != "" {
 			parsed, parseErr := strconv.ParseBool(raw)
 			if parseErr != nil {
-				log.Fatalf("invalid AGENTFLOW_EXECUTE_RUNS %q", raw)
+				runtimelog.Fatal("engine_configuration", fmt.Errorf("invalid AGENTFLOW_EXECUTE_RUNS %q", raw))
 			}
 			executeRuns = parsed
 		}
@@ -208,7 +216,7 @@ func main() {
 	defer stopClaim()
 	endpoints, err := config.LoadEndpoints(role, strings.TrimSpace(*addr))
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("endpoint_configuration", err)
 	}
 	config.SetCurrent(endpoints)
 	e.ConfigurePlatformMCP(endpoints.PlatformBase, endpoints.PlatformMCPToken)
@@ -220,7 +228,7 @@ func main() {
 
 	mainLn, inherited, err := listenMain(endpoints.ListenAddr)
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("listener_open", err)
 	}
 	var srv *http.Server
 	var syncSvc *tracker.Service
@@ -237,7 +245,7 @@ func main() {
 		readyStatus = handoverStatus
 		agentToolLn, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
-			log.Fatal(err)
+			runtimelog.Fatal("tool_listener_open", err)
 		}
 		endpoints = endpoints.WithPrivateAgentToolGateway("http://" + agentToolLn.Addr().String())
 		config.SetCurrent(endpoints)
@@ -273,6 +281,7 @@ func main() {
 		agentToolSrv = &http.Server{Handler: httpapi.AgentToolHandler(handler), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			if err := agentToolSrv.Serve(agentToolLn); err != nil && err != http.ErrServerClosed {
+				runtimelog.Failure("tool_gateway_serve")
 				log.Printf("agent tool gateway: %v", err)
 			}
 		}()
@@ -303,6 +312,7 @@ func main() {
 			log.Printf("%s: handing listener %s over to a new process...", received, mainLn.Addr())
 			successor, err := handover(mainLn, handoverReadyTimeout)
 			if err != nil {
+				runtimelog.Failure("listener_handover")
 				log.Printf("handover failed, this process keeps serving: %v", err)
 				continue
 			}
@@ -318,6 +328,7 @@ func main() {
 				log.Printf("ignoring %s while draining", received)
 			}
 		}()
+		runtimelog.Event("process_draining")
 		stopClaim()
 		background.StopClaiming()
 		if syncSvc != nil {
@@ -346,6 +357,7 @@ func main() {
 		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelShutdown()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
+			runtimelog.Failure("http_shutdown")
 			log.Printf("http shutdown: %v", err)
 		}
 		background.Stop()
@@ -366,11 +378,12 @@ func main() {
 	} else {
 		log.Printf("LoopForge %s listening on http://%s", role, displayAddr)
 	}
+	runtimelog.Event("process_ready")
 	signalReady(readyStatus)
 	if err := serve(); err != nil && err != http.ErrServerClosed && !handedOver.Load() {
 		stopClaim()
-		stopCLIUpdates() // log.Fatal bypasses deferred cleanup.
-		log.Fatal(err)
+		stopCLIUpdates() // Fatal exits without running deferred cleanup.
+		runtimelog.Fatal("http_serve", err)
 	}
 	<-stopped
 }

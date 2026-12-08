@@ -25,6 +25,7 @@ import (
 	"agentflow/internal/preview"
 	"agentflow/internal/procwatch"
 	"agentflow/internal/runtime"
+	"agentflow/internal/runtimelog"
 )
 
 // Daemon is the long-running runner process on a user machine or CVM. It
@@ -180,6 +181,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err := d.ensureRegistered(ctx); err != nil {
 		return err
 	}
+	runtimelog.Event("process_ready")
 	d.refreshRuntimes(ctx)
 	claimCtx, cancelClaim := context.WithCancel(ctx)
 	defer cancelClaim()
@@ -698,6 +700,7 @@ func (d *Daemon) executeTask(ctx context.Context, task domain.RunnerTask) {
 	if err := d.reportTaskCompletion(completeCtx, task.ID, req); err != nil {
 		log.Printf("task %s complete report: %v", task.ID, err)
 		if !errors.Is(err, ErrTaskLeaseLost) && !errors.Is(err, ErrUnauthorized) {
+			runtimelog.Failure("runner_report_completion")
 			reportCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
 			report := CompleteRequest{Status: domain.RunnerTaskFailed, Error: fmt.Sprintf("%s：%.512s", domain.RunnerResultReportError, err.Error())}

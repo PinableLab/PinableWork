@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,6 +16,7 @@ import (
 
 	"agentflow/internal/runner"
 	"agentflow/internal/runtime"
+	"agentflow/internal/runtimelog"
 )
 
 // agentflow-runner is the CLI Runner daemon (cli-connect.md). It runs on a
@@ -61,9 +64,16 @@ func main() {
 	cfg.MaxConcurrency = concurrencyFromEnv(cfg.MaxConcurrency)
 	cfg.Labels = parseLabels(*labels)
 
+	logDir := runtimelog.HomeLogDir(".agentflow-runner")
+	if cfg.StatePath != "" {
+		logDir = filepath.Join(filepath.Dir(cfg.StatePath), "logs")
+	}
+	closeRuntimeLog := runtimelog.Init("agentflow-runner", "runner", logDir)
+	defer closeRuntimeLog()
+
 	daemon, err := runner.New(cfg)
 	if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("runner_configuration", err)
 	}
 	log.Printf("agentflow-runner %s connecting to %s (concurrency=%d)", runner.Version(), cfg.ServerURL, cfg.MaxConcurrency)
 
@@ -72,14 +82,15 @@ func main() {
 	if err := daemon.Run(ctx); errors.Is(err, runner.ErrUpdateReady) {
 		binary, exeErr := os.Executable()
 		if exeErr != nil {
-			log.Fatal("locate updated runner: ", exeErr)
+			runtimelog.Fatal("runner_update_executable", fmt.Errorf("locate updated runner: %w", exeErr))
 		}
+		runtimelog.Event("runner_restart")
 		log.Printf("restarting updated runner")
 		if exeErr := syscall.Exec(binary, os.Args, os.Environ()); exeErr != nil {
-			log.Fatal("restart updated runner: ", exeErr)
+			runtimelog.Fatal("runner_update_restart", fmt.Errorf("restart updated runner: %w", exeErr))
 		}
 	} else if err != nil {
-		log.Fatal(err)
+		runtimelog.Fatal("runner_run", err)
 	}
 	log.Printf("runner stopped")
 }
