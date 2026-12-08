@@ -462,6 +462,9 @@ function renderDesktopPairing(){
       else binding.error=true;
     }catch{binding.error=true}
     finally{binding.busy=false;renderDesktopPairing()}
+    if(desktopPairingCode===binding&&binding.code&&Date.now()<binding.expires){
+      runnerCopyCommand(copyCode,binding.code,'已复制一次性绑定码',codeLabel);
+    }
   };
 }
 function renderRunnersView(){

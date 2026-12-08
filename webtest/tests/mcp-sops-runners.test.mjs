@@ -279,8 +279,9 @@ test('Desktop pairing issues fresh one-use codes and copies only the selected va
   await settle();
   assert.equal(issued,1);
   assert.equal(field('desktopPairCode').textContent,'bind-1');
-  field('copyDesktopPairCode').click();
   assert.deepEqual(copied,['https://work.example.test','bind-1']);
+  field('copyDesktopPairCode').click();
+  assert.equal(copied.length,3);
   field('newDesktopPairCode').click();
   await settle();
   assert.equal(field('desktopPairCode').textContent,'bind-2');
@@ -290,7 +291,7 @@ test('Desktop pairing issues fresh one-use codes and copies only the selected va
   field('copyDesktopPairCode').click();
   assert.equal(field('copyDesktopPairCode').hidden,true);
   assert.match(field('desktopPairCode').textContent,/已过期/);
-  assert.equal(copied.length,2);
+  assert.deepEqual(copied,['https://work.example.test','bind-1','bind-1','bind-2']);
   app.evaluate('state.currentUser={id:3,isGuest:true};renderRunnersView()');
   assert.equal(field('desktopPairing').hidden,true);
   assert.equal(field('desktopPairCode').textContent,'尚未生成');
