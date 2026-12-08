@@ -83,6 +83,7 @@ async function refreshRunners(silent){
   const query=projectId?`?projectId=${encodeURIComponent(projectId)}`:'';
   if(state.runnerProjectId!==projectId)renderRunnersView();
   void ensureRunnerBindCode(silent);
+  void ensureDesktopPairCode({renew:!silent});
   try{
     const [runners,def]=await Promise.all([
       api('/api/runners'+(query||'?mine=1'),{silent:true}),
@@ -421,51 +422,66 @@ function platformRunnerCardHTML(runner,isDefault,canSetDefault){
     </div>
   </article>`;
 }
+function desktopPairingState(){
+  const user=state.currentUser;
+  if(!user||user.isGuest||!(Number(user.id)>0)){
+    desktopPairingCode=null;
+    return null;
+  }
+  if(!desktopPairingCode||desktopPairingCode.owner!==user.id)desktopPairingCode={owner:user.id};
+  return desktopPairingCode;
+}
+function desktopPairingSupported(){
+  return location.protocol==='https:'||(location.protocol==='http:'&&/^(127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname));
+}
+async function ensureDesktopPairCode({renew=false,copy=false}={}){
+  const binding=desktopPairingState();
+  if(!$('#desktopPairing')||!binding||!desktopPairingSupported()||binding.busy||(!renew&&binding.requested))return;
+  // 列表轮询不会换码，避免用户复制后尚未完成配对时持续签发。
+  binding.requested=true;
+  binding.busy=true;
+  binding.error=false;
+  binding.code='';
+  renderDesktopPairing();
+  try{
+    const response=await api('/api/runners/bind-codes',{method:'POST',silent:true,body:'{}'});
+    binding.expires=Date.parse(response?.expiresAt);
+    if(typeof response?.code==='string'&&response.code&&binding.expires>Date.now())binding.code=response.code;
+    else binding.error=true;
+  }catch{binding.error=true}
+  finally{binding.busy=false;renderDesktopPairing()}
+  if(copy&&desktopPairingCode===binding&&activeViewName()==='runners'&&binding.code&&Date.now()<binding.expires){
+    runnerCopyCommand($('#copyDesktopPairCode'),binding.code,lfT('已复制一次性绑定码','One-time code copied'),$('#desktopPairCode'));
+  }
+}
 function renderDesktopPairing(){
   const section=$('#desktopPairing');
   if(!section)return;
-  const user=state.currentUser;
-  section.hidden=!user||user.isGuest;
+  const binding=desktopPairingState();
+  section.hidden=!binding;
   const codeLabel=$('#desktopPairCode');
-  if(section.hidden){
-    desktopPairingCode=null;
-    codeLabel.textContent='尚未生成';
+  const copyCode=$('#copyDesktopPairCode');
+  if(!binding){
+    codeLabel.textContent=lfT('尚未生成','Not generated');
+    copyCode.disabled=true;
     return;
   }
-  if(!desktopPairingCode||desktopPairingCode.owner!==user.id)desktopPairingCode={owner:user.id};
-  const binding=desktopPairingCode;
-  const supported=location.protocol==='https:'||(location.protocol==='http:'&&/^(127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname));
-  const address=$('#desktopPairOrigin'),copyAddress=$('#copyDesktopOrigin'),create=$('#newDesktopPairCode'),copyCode=$('#copyDesktopPairCode');
-  address.textContent=supported?location.origin:'请通过 HTTPS 打开 Work。本机测试可用 HTTP 回环 IP（如 127.0.0.1）。';
-  copyAddress.hidden=!supported;
-  copyAddress.onclick=()=>runnerCopyCommand(copyAddress,location.origin,'已复制 Work 地址',address);
+  const supported=desktopPairingSupported();
+  const address=$('#desktopPairOrigin'),copyAddress=$('#copyDesktopOrigin'),create=$('#newDesktopPairCode');
+  address.textContent=supported?location.origin:'';
+  copyAddress.onclick=()=>runnerCopyCommand(copyAddress,location.origin,lfT('已复制 Work 地址','Work address copied'),address);
   $('#desktopPairInstructions').hidden=!supported;
-  $('#desktopPairAccessNote').hidden=!supported||canManageDesktopProbes();
-  const valid=!!binding.code&&Date.now()<binding.expires;
-  codeLabel.textContent=valid?binding.code:binding.busy?'正在生成…':binding.error?'生成失败，请重试':binding.code?'已过期，请生成新码':'尚未生成';
+  $('#desktopPairUnsupported').hidden=supported;
+  const valid=supported&&!!binding.code&&Date.now()<binding.expires;
+  const value=valid?binding.code:binding.busy?lfT('正在生成…','Generating…'):binding.error?lfT('生成失败，请重试','Could not generate a code. Try again.'):binding.code?lfT('已过期，请生成新码','Expired. Replace the code.'):lfT('尚未生成','Not generated');
+  if(codeLabel.textContent!==value)codeLabel.textContent=value;
   create.disabled=!supported||!!binding.busy;
-  copyCode.hidden=!valid;
+  copyCode.disabled=!valid;
   copyCode.onclick=()=>{
-    if(Date.now()>=binding.expires){renderDesktopPairing();return}
-    runnerCopyCommand(copyCode,binding.code,'已复制一次性绑定码',codeLabel);
+    if(desktopPairingState()!==binding||!binding.code||Date.now()>=binding.expires){renderDesktopPairing();return}
+    runnerCopyCommand(copyCode,binding.code,lfT('已复制一次性绑定码','One-time code copied'),codeLabel);
   };
-  create.onclick=async()=>{
-    if(create.disabled)return;
-    binding.busy=true;
-    binding.error=false;
-    binding.code='';
-    renderDesktopPairing();
-    try{
-      const response=await api('/api/runners/bind-codes',{method:'POST',silent:true,body:'{}'});
-      binding.expires=Date.parse(response?.expiresAt);
-      if(typeof response?.code==='string'&&response.code&&binding.expires>Date.now())binding.code=response.code;
-      else binding.error=true;
-    }catch{binding.error=true}
-    finally{binding.busy=false;renderDesktopPairing()}
-    if(desktopPairingCode===binding&&binding.code&&Date.now()<binding.expires){
-      runnerCopyCommand(copyCode,binding.code,'已复制一次性绑定码',codeLabel);
-    }
-  };
+  create.onclick=()=>{void ensureDesktopPairCode({renew:true,copy:true})};
 }
 function renderRunnersView(){
   const list=$('#runnersList');if(!list)return;
