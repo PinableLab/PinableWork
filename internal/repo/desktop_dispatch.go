@@ -1,0 +1,28 @@
+package repo
+
+import "time"
+
+// DesktopDispatch is a human-assigned inbox item, not a CLI task or a probe lease.
+// Repository and engine are logical identifiers, never server-side executable paths.
+type DesktopDispatch struct {
+	ID           string    `gorm:"primaryKey;size:64" json:"taskId"`
+	RunnerID     string    `gorm:"size:64;index" json:"runnerId"`
+	ProjectID    string    `gorm:"size:128" json:"projectId"`
+	RepositoryID string    `gorm:"size:128" json:"repositoryId"`
+	Engine       string    `gorm:"size:64" json:"engine"`
+	Prompt       string    `gorm:"type:text" json:"prompt"`
+	CreatorID    int64     `json:"creatorId"`
+	AssigneeID   int64     `json:"assigneeId"`
+	Status       string    `gorm:"size:32" json:"status"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+func (r *RunnersRepo) CreateDesktopDispatch(d *DesktopDispatch) error { return r.DB.Create(d).Error }
+func (r *RunnersRepo) DesktopInbox(runnerID string, owner int64, projects []string) ([]DesktopDispatch, error) {
+	items := []DesktopDispatch{}
+	if len(projects) == 0 {
+		return items, nil
+	}
+	err := r.DB.Where("runner_id = ? AND assignee_id = ? AND project_id IN ? AND status = ?", runnerID, owner, projects, "pending").Order("created_at, id").Limit(50).Find(&items).Error
+	return items, err
+}

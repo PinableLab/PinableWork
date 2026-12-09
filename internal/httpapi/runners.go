@@ -1581,7 +1581,7 @@ func isRunnerAgentPath(path string) bool {
 	}
 	rest := strings.Trim(strings.TrimPrefix(path, "/api/runners/"), "/")
 	switch rest {
-	case "register", "deregister", "disconnect", "heartbeat", "tasks/claim", "desktop/projects":
+	case "register", "deregister", "disconnect", "heartbeat", "tasks/claim", "desktop/projects", "desktop/inbox":
 		return true
 	}
 	// tasks/{id} and tasks/{id}/{action}: only the runner-agent actions are
