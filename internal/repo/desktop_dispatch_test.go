@@ -8,8 +8,8 @@ func TestDesktopInboxIsScopedAndPersistent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	base := DesktopDispatch{ID: "one", RunnerID: "mine", ProjectID: "allowed", RepositoryID: "repo", Engine: "example", Prompt: "update README", CreatorID: 1, AssigneeID: 2, Status: "pending"}
-	for i := 0; i < 5; i++ {
+	base := DesktopDispatch{ID: "one", RunnerID: "mine", ProjectID: "allowed", RepositoryID: "repo", Prompt: "update README", CreatorID: 1, AssigneeID: 2, Status: "pending"}
+	for i := 0; i < 6; i++ {
 		d := base
 		switch i {
 		case 1:
@@ -21,6 +21,9 @@ func TestDesktopInboxIsScopedAndPersistent(t *testing.T) {
 		case 3:
 			d.ID = "revoked"
 			d.ProjectID = "revoked"
+		case 5:
+			d.ID = "legacy"
+			d.Engine = "codex"
 		case 4:
 			d.ID = "done"
 			d.Status = "done"

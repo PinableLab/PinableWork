@@ -7,14 +7,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 )
 
-const desktopInboxCapability = "desktop.inbox/v1"
-
-var desktopEngineID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+const desktopInboxCapability = "desktop.delivery/v2"
 
 func (h *runnersHandlers) createDesktopDispatch(c *gin.Context) {
 	user, ok := h.requestUser(c.Request, true)
@@ -26,13 +23,12 @@ func (h *runnersHandlers) createDesktopDispatch(c *gin.Context) {
 		ProjectID    string `json:"projectId"`
 		RepositoryID string `json:"repositoryId"`
 		RunnerID     string `json:"runnerId"`
-		Engine       string `json:"engine"`
 		Prompt       string `json:"prompt"`
 		AssigneeID   int64  `json:"assigneeId"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || !desktopEngineID.MatchString(in.Engine) || strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > 16384 || in.AssigneeID <= 0 {
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > 16384 || in.AssigneeID <= 0 {
 		c.JSON(400, gin.H{"error": "无效的桌面派单请求"})
 		return
 	}
@@ -57,7 +53,7 @@ func (h *runnersHandlers) createDesktopDispatch(c *gin.Context) {
 		c.JSON(409, gin.H{"error": "目标 Desktop 未在线提供收件箱能力"})
 		return
 	}
-	d := repo.DesktopDispatch{ID: "dt-" + randomID(), RunnerID: r.ID, RepositoryID: repository.ID, ProjectID: p.ID, Engine: in.Engine, Prompt: in.Prompt, CreatorID: user.ID, AssigneeID: in.AssigneeID, Status: "pending"}
+	d := repo.DesktopDispatch{ID: "dt-" + randomID(), RunnerID: r.ID, RepositoryID: repository.ID, ProjectID: p.ID, Prompt: in.Prompt, CreatorID: user.ID, AssigneeID: in.AssigneeID, Status: "pending"}
 	if err := h.repo.CreateDesktopDispatch(&d); err != nil {
 		c.Status(500)
 		return

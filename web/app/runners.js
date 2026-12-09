@@ -284,16 +284,16 @@ function updateDesktopProbeRow(runner){
   button.textContent=probe?.paused?'刷新验证状态':'发起连接验证';
   button.onclick=()=>runDesktopProbe(runner.id);
   const dispatch=row.querySelector('[data-desktop-dispatch]');
-  if(dispatch){dispatch.disabled=runner.status!=='online'||!runner.runtimes?.some(r=>r.provider==='pinable-desktop'&&r.status==='online'&&r.capabilities?.includes('desktop.inbox/v1'));dispatch.title=dispatch.disabled?'目标设备尚未提供收件箱能力':'';dispatch.onclick=()=>openDesktopDispatch(runner)}
+  if(dispatch){dispatch.disabled=runner.status!=='online'||!runner.runtimes?.some(r=>r.provider==='pinable-desktop'&&r.status==='online'&&r.capabilities?.includes('desktop.delivery/v2'));dispatch.title=dispatch.disabled?'目标设备尚未提供收件箱能力':'';dispatch.onclick=()=>openDesktopDispatch(runner)}
 }
 async function openDesktopDispatch(runner){
   try{
     const [projects,repos]=await Promise.all([api('/api/projects'),api('/api/repositories')]);
-    const dialog=document.createElement('dialog');dialog.innerHTML='<form><h3>派发 Desktop 任务</h3><p data-target></p><label>项目 <select name="project" required></select></label><label>仓库 <select name="repo" required></select></label><label>执行引擎 ID <input name="engine" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,63}"></label><label>任务描述 <textarea name="prompt" required maxlength="4096"></textarea></label><p role="status"></p><button type="button">关闭</button> <button type="submit">确认派单</button></form>';
+    const dialog=document.createElement('dialog');dialog.innerHTML='<form><h3>派发 Desktop 任务</h3><p data-target></p><label>项目 <select name="project" required></select></label><label>仓库 <select name="repo" required></select></label><label>任务描述 <textarea name="prompt" required maxlength="4096"></textarea></label><p role="status"></p><button type="button">关闭</button> <button type="submit">确认派单</button></form>';
     const form=dialog.querySelector('form'),f=form.elements;dialog.querySelector('[data-target]').textContent=`设备：${runner.name} · 负责人：${runner.ownerUserId}`;
     for(const p of projects)if(repos.some(r=>r.projectId===p.id))f.project.add(new Option(p.name,p.id));
     const refresh=()=>{f.repo.replaceChildren();for(const r of repos.filter(r=>r.projectId===f.project.value))f.repo.add(new Option(r.name,r.id))};refresh();f.project.onchange=refresh;
-    form.querySelector('[type=button]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();form.onsubmit=async e=>{e.preventDefault();const send=form.querySelector('[type=submit]');send.disabled=true;try{const out=await api('/api/desktop-dispatches',{method:'POST',body:JSON.stringify({projectId:f.project.value,repositoryId:f.repo.value,runnerId:runner.id,assigneeId:runner.ownerUserId,engine:f.engine.value.trim(),prompt:f.prompt.value.trim()})});form.querySelector('[role=status]').textContent=`已派单：${out.taskId}（待 Desktop 处理）`}catch(err){form.querySelector('[role=status]').textContent=err.message;send.disabled=false}};document.body.append(dialog);dialog.showModal();
+    form.querySelector('[type=button]').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();form.onsubmit=async e=>{e.preventDefault();const send=form.querySelector('[type=submit]');send.disabled=true;try{const out=await api('/api/desktop-dispatches',{method:'POST',body:JSON.stringify({projectId:f.project.value,repositoryId:f.repo.value,runnerId:runner.id,assigneeId:runner.ownerUserId,prompt:f.prompt.value.trim()})});form.querySelector('[role=status]').textContent=`已派单：${out.taskId}（待 Desktop 处理）`}catch(err){form.querySelector('[role=status]').textContent=err.message;send.disabled=false}};document.body.append(dialog);dialog.showModal();
   }catch(err){toast(err.message,'err')}
 }
 async function runDesktopProbe(runnerId){

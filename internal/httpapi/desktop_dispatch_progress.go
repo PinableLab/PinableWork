@@ -23,9 +23,12 @@ func (h *runnersHandlers) desktopDispatchProgress(c *gin.Context) {
 		return
 	}
 	var in struct {
-		TaskID  string `json:"taskId"`
-		Action  string `json:"action"`
-		Summary string `json:"summary"`
+		DeliveryID string `json:"deliveryId"`
+		State      string `json:"state"`
+		Version    uint64 `json:"version"`
+		TaskID     string `json:"taskId"`
+		Action     string `json:"action"`
+		Summary    string `json:"summary"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10))
 	dec.DisallowUnknownFields()
@@ -35,12 +38,12 @@ func (h *runnersHandlers) desktopDispatchProgress(c *gin.Context) {
 	}
 	in.Summary = strings.TrimSpace(in.Summary)
 	switch in.Action {
-	case "claim", "start":
+	case "claim", "sync":
 		if in.Summary != "" {
 			c.Status(400)
 			return
 		}
-	case "succeed", "fail":
+	case "fail":
 		if len(in.Summary) == 0 || len(in.Summary) > 8192 {
 			c.Status(400)
 			return
@@ -68,7 +71,16 @@ func (h *runnersHandlers) desktopDispatchProgress(c *gin.Context) {
 		c.Status(404)
 		return
 	}
-	state, err := h.repo.AdvanceDesktopDispatch(d, in.Action, in.Summary)
+	if d.Engine != "" {
+		c.Status(410)
+		return
+	}
+	var state string
+	if in.Action == "sync" {
+		state, err = h.repo.SyncDesktopDelivery(d, in.DeliveryID, in.State, in.Version)
+	} else {
+		state, err = h.repo.AdvanceDesktopDispatch(d, in.Action, in.Summary)
+	}
 	if errors.Is(err, repo.ErrDispatchConflict) {
 		c.JSON(409, gin.H{"error": "派单状态已变化，禁止重复执行"})
 		return
