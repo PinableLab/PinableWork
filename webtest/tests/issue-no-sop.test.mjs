@@ -22,6 +22,15 @@ test('no-LOOP requirements go to the chat and run a LOOP only when one is picked
   assert.match(out.pane, /这条需求不走 LOOP/);
   assert.match(out.pane, /data-no-sop-workflow/);
 
+  const claimed = JSON.parse(app.evaluate(`
+    var claimedIssue={...noSOPIssue,desktopClaim:{runnerId:'runner-mars',runnerName:'Mars',claimedAt:'2026-12-09T10:00:00Z',deliveryState:'awaiting_acceptance',status:'running'}};
+    JSON.stringify({actions:issueActionButtons(claimedIssue),stage:issueCurrentStage(claimedIssue),pane:noSOPPaneHTML(claimedIssue)});
+  `));
+  assert.match(claimed.actions,/Desktop 已接取/);
+  assert.doesNotMatch(claimed.actions,/data-chat-issue/);
+  assert.match(claimed.stage.label,/待验收/);
+  assert.match(claimed.pane,/Mars.*runner-mars.*接取时间/s);
+
   const $ = (s) => app.document.querySelector(s);
   await app.evaluate(`triggerIssue('iss-nosop')`);
   await settle(2);

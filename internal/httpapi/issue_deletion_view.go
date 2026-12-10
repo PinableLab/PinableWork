@@ -9,6 +9,7 @@ import (
 
 type issueDeletionView struct {
 	domain.Issue
+	DesktopClaim          *repo.DesktopClaimView   `json:"desktopClaim,omitempty"`
 	DeletionAllowed       bool                     `json:"deletionAllowed"`
 	DeletionRequiresForce bool                     `json:"deletionRequiresForce,omitempty"`
 	DeletionBlock         *repo.IssueDeletionBlock `json:"deletionBlock,omitempty"`
@@ -23,11 +24,19 @@ func (h issuesHandlers) issueDeletionViews(issues []domain.Issue) ([]issueDeleti
 	if issues == nil {
 		return nil, nil
 	}
+	claims, err := h.repo.DesktopIssueClaims(issues)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]issueDeletionView, 0, len(issues))
 	for _, issue := range issues {
+		var claim *repo.DesktopClaimView
+		if c, ok := claims[issue.ID]; ok {
+			claim = &c
+		}
 		state := states[issue.ID]
 		out = append(out, issueDeletionView{
-			Issue:                 issue,
+			Issue: issue, DesktopClaim: claim,
 			DeletionAllowed:       state.Block == nil,
 			DeletionRequiresForce: state.RequiresForce(),
 			DeletionBlock:         state.Block,

@@ -345,6 +345,7 @@ function issueOutcome(i){
   if(issueTrackerClosed(i)&&!issueMergedDelivery(i))return{key:'closed',short:'已关闭',title:gongfengIssueClosed(i)?'工蜂已关闭':'外部工作项已关闭',body:'请先在外部系统重新打开工作项，等待状态同步后再执行。'};
   if(deliveryLocked(i)){const label=deliveryLockedLabel(i);const short=label==='MR 已合入'?'已合入':label==='已合入基线'?'已合入基线':label==='关闭'?'关闭':'已交付';return{key:'closed',short,title:label,body:label==='MR 已合入'?'关联 MR 已合入默认分支。如需继续修改，请用重新触发再开一条 LOOP。':label==='已合入基线'?'关联 MR 已合入集成分支，尚未进默认分支。如需继续修改，请用重新触发再开一条 LOOP。':label==='关闭'?'需求已关闭。如需继续修改或执行，请用重新触发再开一条 LOOP。':'LOOP 已全部通过。如需继续修改，请用重新触发再开一条 LOOP。'};}
   if((i.status||'')==='done')return{key:'closed',short:stage.label==='交付闭环'?'已交付':'已完成',title:stage.label==='交付闭环'?'交付闭环':'需求已完成',body:stage.label==='交付闭环'?'LOOP 已全部通过。如需继续修改，请先重新打开后再触发新的 LOOP。':'需求已完成。'};
+  if(issueWithoutSOP(i)&&i.desktopClaim)return{key:stage.key,short:stage.label,title:stage.label,body:stage.hint};
   if(clarificationNeedsConfirm(i)){
     return{key:'confirm',short:'待确认',title:'请确认澄清结论并写回原单',body:'结论已追加到平台说明。确认写回原单（追加评论）后，即可开始触发需求执行 LOOP。'};
   }
@@ -513,8 +514,15 @@ function retriggerButton(issue,run,{ghost=false,cls}={}){
   const klass=cls||(ghost?'button ghost small':'button primary small');
   return `<button type="button" class="${klass}" data-retrigger-issue="${escapeHTML(issue.id)}" title="整条 LOOP 从头再开一条新运行，旧记录保留">重新触发</button>`;
 }
+function desktopClaimStage(c){
+  const labels={claimed:'已接取',draft:'草稿',ready:'就绪',queued:'排队中',running:'执行中',blocked:'已阻塞',revision_required:'待修改',awaiting_acceptance:'待验收',accepted:'已验收',failed:'失败',cancelled:'已取消',rolled_back:'已回滚',archived:'已归档',succeeded:'已完成'};
+  const label=labels[c.deliveryState||c.status]||c.status;
+  return {key:c.status==='failed'?'failed':c.status==='succeeded'?'closed':'active',label:'Desktop · '+label,hint:[c.runnerName,c.runnerId,new Date(c.claimedAt).toLocaleString(),label].filter(Boolean).join(' · ')};
+}
+function desktopClaimBadge(c){return '<span class="hui-badge" title="'+escapeHTML(desktopClaimStage(c).hint)+'"><span class="hui-badge-label">Desktop 已接取</span></span>'}
 function triggerSOPButton(issue,{ghost=false,cls='button primary small',text='触发'}={}){
   if(!issueProjectWritable(issue.projectId))return '';
+  if(issueWithoutSOP(issue)&&issue.desktopClaim)return desktopClaimBadge(issue.desktopClaim);
   if(issueWithoutSOP(issue))return `<button class="${ghost?'button ghost small':cls}" data-chat-issue="${escapeHTML(issue.id)}" title="这条需求不使用 LOOP">去对话处理</button>`;
   if(issueExecutionBlocked(issue))return issueTrackerClosed(issue)&&!issueManuallyClosed(issue)?closedTrackerHint(issue):deliveredHint(issue);
   if(clarificationNeedsConfirm(issue))return `<button class="${ghost?'button ghost small':cls}" data-start-clarify title="请先确认澄清结论并写回原单">去确认结论</button>`;
@@ -525,6 +533,7 @@ function issueActionButtons(i){
   if(!issueProjectWritable(i.projectId))return `<button type="button" class="issue-act" data-open-issue="${escapeHTML(i.id)}">查看</button>`;
   const {task,run}=issueExecution(i),stage=issueCurrentStage(i),health=issueRunHealth(i);
   const more=`<button type="button" class="issue-act-more" data-issue-menu="${escapeHTML(i.id)}" title="更多操作" aria-label="更多操作"><svg class="agent-icon harness-icon" data-icon="more-horizontal" width="16" height="16" aria-hidden="true" focusable="false"></svg></button>`;
+  if(issueWithoutSOP(i)&&i.desktopClaim)return desktopClaimBadge(i.desktopClaim)+more;
   // 对话工作区没有节点，查看打开需求详情里的对话交付，而不是空的运行页。
   if(conversationWorkspaceIssue(i,run))return `<button type="button" class="issue-act" data-open-issue="${escapeHTML(i.id)}" data-dtab="sop">查看</button>${more}`;
   if(issueManuallyClosed(i)||deliveryLocked(i)||issueTrackerClosed(i))return `${run?`<button type="button" class="issue-act" data-view-run="${escapeHTML(run.id)}">查看</button>`:''}${more}`;
@@ -715,6 +724,7 @@ function issueNestedWaitingStage(i){
   return null;
 }
 function issueCurrentStage(i){
+  if(issueWithoutSOP(i)&&i.desktopClaim)return desktopClaimStage(i.desktopClaim);
   const {task,run,workflow}=issueExecution(i);
   if(issueManuallyClosed(i))return{key:'closed',label:'已关闭',hint:'需求已手动关闭，重新打开后才可再次触发 LOOP'};
   if(issueTrackerClosed(i)&&!issueMergedDelivery(i))return{key:'closed',label:gongfengIssueClosed(i)?'工蜂已关闭':'已关闭',hint:'外部工作项已关闭'};

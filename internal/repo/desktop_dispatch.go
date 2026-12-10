@@ -5,19 +5,22 @@ import "time"
 // DesktopDispatch is a human-assigned inbox item, not a CLI task or a probe lease.
 // Repository and engine are logical identifiers, never server-side executable paths.
 type DesktopDispatch struct {
-	ID              string    `gorm:"primaryKey;size:64" json:"taskId"`
-	RunnerID        string    `gorm:"size:64;index" json:"runnerId"`
-	ProjectID       string    `gorm:"size:128" json:"projectId"`
-	RepositoryID    string    `gorm:"size:128" json:"repositoryId"`
-	Engine          string    `gorm:"size:64" json:"-"`
-	DeliveryID      string    `gorm:"size:64" json:"deliveryId,omitempty"`
-	DeliveryState   string    `gorm:"size:64" json:"deliveryState,omitempty"`
-	DeliveryVersion uint64    `json:"deliveryVersion,omitempty"`
-	Prompt          string    `gorm:"type:text" json:"prompt"`
-	CreatorID       int64     `json:"creatorId"`
-	AssigneeID      int64     `json:"assigneeId"`
-	Status          string    `gorm:"size:32" json:"status"`
-	CreatedAt       time.Time `json:"createdAt"`
+	IssueID         string     `gorm:"size:64;index" json:"-"`
+	RunnerName      string     `gorm:"size:255" json:"-"`
+	ClaimedAt       *time.Time `json:"-"`
+	ID              string     `gorm:"primaryKey;size:80" json:"taskId"`
+	RunnerID        string     `gorm:"size:64;index" json:"runnerId"`
+	ProjectID       string     `gorm:"size:128" json:"projectId"`
+	RepositoryID    string     `gorm:"size:128" json:"repositoryId"`
+	Engine          string     `gorm:"size:64" json:"-"`
+	DeliveryID      string     `gorm:"size:64" json:"deliveryId,omitempty"`
+	DeliveryState   string     `gorm:"size:64" json:"deliveryState,omitempty"`
+	DeliveryVersion uint64     `json:"deliveryVersion,omitempty"`
+	Prompt          string     `gorm:"type:text" json:"prompt"`
+	CreatorID       int64      `json:"creatorId"`
+	AssigneeID      int64      `json:"assigneeId"`
+	Status          string     `gorm:"size:32" json:"status"`
+	CreatedAt       time.Time  `json:"createdAt"`
 }
 
 func (r *RunnersRepo) CreateDesktopDispatch(d *DesktopDispatch) error { return r.DB.Create(d).Error }
@@ -27,5 +30,9 @@ func (r *RunnersRepo) DesktopInbox(runnerID string, owner int64, projects []stri
 		return items, nil
 	}
 	err := r.DB.Where("engine = '' AND runner_id = ? AND assignee_id = ? AND project_id IN ? AND status IN ?", runnerID, owner, projects, []string{"pending", "claimed", "running"}).Order("created_at, id").Find(&items).Error
-	return items, err
+	if err != nil {
+		return nil, err
+	}
+	offers, err := r.issueOffers(runnerID, owner, projects)
+	return append(items, offers...), err
 }

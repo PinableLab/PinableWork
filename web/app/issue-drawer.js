@@ -1029,6 +1029,10 @@ function deliveryPane(issue,data){
   return `<div class="detail-section"><h3>代码仓库与分支<span class="sub">对话工作区检出的仓库</span></h3>${conversationRepoCards(issue,data)}</div><div class="detail-section"><h3>交付方式<span class="sub">在对话工作区里直接改代码，没有 LOOP 运行</span></h3><div class="issue-outcome-actions">${conversationSessionButton(issue,data)||'<span class="muted">没有关联的会话</span>'}</div></div>`;
 }
 function noSOPPaneHTML(issue){
+  if(issue.desktopClaim){
+    const c=issue.desktopClaim,s=desktopClaimStage(c);
+    return '<div class="detail-section"><div class="issue-outcome"><b>Desktop 已接取</b><p>'+escapeHTML(c.runnerName||c.runnerId)+' · '+escapeHTML(c.runnerId)+'</p><p>接取时间：'+escapeHTML(new Date(c.claimedAt).toLocaleString())+'</p><p>执行状态：'+escapeHTML(s.label)+'</p></div></div>';
+  }
   const opts=runnableWorkflowOptions();
   const blocked=issueExecutionBlocked(issue);
   const picker=opts.length
