@@ -8,7 +8,7 @@ import (
 
 // One immutable receipt per phase. Success records execution, not human acceptance.
 type DesktopDispatchReceipt struct {
-	TaskID    string `gorm:"primaryKey;size:64"`
+	TaskID    string `gorm:"primaryKey;size:80"`
 	Phase     string `gorm:"primaryKey;size:16"`
 	Summary   string `gorm:"type:text"`
 	CreatedAt time.Time

@@ -32,7 +32,7 @@ func (h *runnersHandlers) desktopDispatchProgress(c *gin.Context) {
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || !strings.HasPrefix(in.TaskID, "dt-") || len(in.TaskID) > 64 {
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || !strings.HasPrefix(in.TaskID, "dt-") || len(in.TaskID) > 64+len(repo.DesktopIssuePrefix) {
 		c.Status(400)
 		return
 	}
@@ -50,6 +50,35 @@ func (h *runnersHandlers) desktopDispatchProgress(c *gin.Context) {
 		}
 	default:
 		c.Status(400)
+		return
+	}
+	if in.Action == "claim" && strings.HasPrefix(in.TaskID, repo.DesktopIssuePrefix) {
+		id := strings.TrimPrefix(in.TaskID, repo.DesktopIssuePrefix)
+		issue, ok := h.repo.Issue(id)
+		if !ok || issue.AssigneeUserID != r.OwnerUserID {
+			c.Status(404)
+			return
+		}
+		p, ok := h.repo.Project(issue.ProjectID)
+		if !ok || !p.HasWritableMember(r.OwnerUserID) {
+			c.Status(403)
+			return
+		}
+		repository, ok := h.repo.Repository(issue.RepositoryID)
+		if !ok || repository.ProjectID != p.ID {
+			c.Status(404)
+			return
+		}
+		err := h.repo.ClaimDesktopIssue(id, r, p.ID, repository.ID)
+		if errors.Is(err, repo.ErrDispatchConflict) || errors.Is(err, gorm.ErrRecordNotFound) {
+			c.Status(409)
+			return
+		}
+		if err != nil {
+			c.Status(500)
+			return
+		}
+		c.JSON(200, gin.H{"taskId": in.TaskID, "status": "claimed"})
 		return
 	}
 	d, err := h.repo.DeviceDispatch(in.TaskID, r.ID, r.OwnerUserID)
