@@ -124,7 +124,7 @@ func TestDockerRepositoryCacheCreatesIndependentRuns(t *testing.T) {
 	root := gitwork.RepositoryCacheFrom(ctx)
 	clone := func(workspace string) {
 		t.Helper()
-		if err := gitwork.CloneFromRepositoryCache(ctx, root, "service", "file://"+origin, "main", workspace, true, procwatch.Options{}); err != nil {
+		if err := gitwork.CloneFromRepositoryCache(ctx, root, "service", "file://"+origin, "main", workspace, gitwork.CloneOptions{SingleBranch: true}, procwatch.Options{}); err != nil {
 			t.Fatal(err)
 		}
 	}
