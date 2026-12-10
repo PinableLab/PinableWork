@@ -2251,3 +2251,57 @@ func TestSlimTelemetryPreservesExecutionAttempt(t *testing.T) {
 		t.Fatalf("attempt or safe projection lost: %+v", got)
 	}
 }
+
+func TestDesktopAcceptedRequirementListAndDetail(t *testing.T) {
+	s, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	e := engine.New(s, runtime.NewManager(filepath.Join(t.TempDir(), "workspaces")))
+	h := New(s, e, tracker.NewService(), "", "")
+	const projectID = "desktop-state-map"
+	if err := s.PutProject(domain.Project{ID: projectID, Key: "DSM", Name: "Desktop Status"}); err != nil {
+		t.Fatal(err)
+	}
+	i := domain.Issue{ID: "old-desktop-done", ProjectID: projectID, RepositoryID: "fixture", SOPMode: "none", AssigneeUserID: 7, Title: "already accepted before upgrading", Status: "backlog"}
+	if err := s.PutIssue(i); err != nil {
+		t.Fatal(err)
+	}
+	r := domain.Runner{ID: "device", OwnerUserID: 7}
+	if err := s.ClaimDesktopIssue(i.ID, r, projectID, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.DeviceDispatch(repo.DesktopIssuePrefix+i.ID, r.ID, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SyncDesktopDelivery(d, "01234567890123456789012345", "accepted", 1); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/issues?projectId=" + projectID + "&limit=1&status="
+	done := requestJSON[issueListPage](t, h, http.MethodGet, base+"done", nil, http.StatusOK)
+	if done.Total != 1 || len(done.Items) != 1 || done.Items[0].Status != "done" || done.Items[0].DesktopClaim == nil || done.Items[0].DesktopClaim.DeliveryState != "accepted" || done.Items[0].DeliveryState != "" {
+		t.Fatalf("accepted receipt missing from done results: %+v", done)
+	}
+	backlog := requestJSON[issueListPage](t, h, http.MethodGet, base+"backlog", nil, http.StatusOK)
+	if backlog.Total != 0 {
+		t.Fatalf("accepted receipt still in backlog: %+v", backlog)
+	}
+	detail := requestJSON[struct{ Issue issueDeletionView }](t, h, http.MethodGet, "/api/issues/"+i.ID, nil, http.StatusOK)
+	if detail.Issue.Status != "done" || detail.Issue.DesktopClaim == nil || detail.Issue.DesktopClaim.DeliveryState != "accepted" {
+		t.Fatalf("detail: %+v", detail)
+	}
+	snap := requestJSON[domain.RequirementSnapshot](t, h, http.MethodGet, "/api/issues/"+i.ID+"/requirement", nil, http.StatusOK)
+	if snap.Issue.Status != "done" || snap.Overall.Status != "succeeded" {
+		t.Fatalf("requirement details: %+v", snap)
+	}
+	i.Status = "closed"
+	if err := s.PutIssue(i); err != nil {
+		t.Fatal(err)
+	}
+	closed := requestJSON[issueListPage](t, h, http.MethodGet, base+"closed", nil, http.StatusOK)
+	if closed.Total != 1 || closed.Items[0].Status != "closed" || closed.Items[0].DesktopClaim == nil || !closed.Items[0].DesktopClaim.Historical {
+		t.Fatalf("manual closure overridden: %+v", closed)
+	}
+}

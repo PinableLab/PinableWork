@@ -30,6 +30,12 @@ func (r *IssuesRepo) IssueAnalyticsViews() []domain.Issue {
 		ExternalURL            string    `gorm:"column:external_url"`
 		TapdID                 string    `gorm:"column:tapd_id"`
 		ClarificationStartedAt string    `gorm:"column:clarification_started_at"`
+		SOPMode                string    `gorm:"column:sop_mode"`
+		RepositoryID           string    `gorm:"column:repository_id"`
+		RepositoryIDs          string    `gorm:"column:repository_ids"`
+		ConversationSessionID  string    `gorm:"column:conversation_session_id"`
+		DeliveryUpdatedAt      string    `gorm:"column:delivery_updated_at"`
+		ExternalState          string    `gorm:"column:external_state"`
 		DeliveryState          string    `gorm:"column:delivery_state"`
 		CreatedAt              time.Time `gorm:"column:created_at"`
 		DeliveryMRURL          string    `gorm:"column:delivery_mr_url"`
@@ -42,6 +48,12 @@ func (r *IssuesRepo) IssueAnalyticsViews() []domain.Issue {
 		r.sqlPayloadJSONText("externalRef.externalUrl")+" AS external_url",
 		r.sqlPayloadJSONText("tapdId")+" AS tapd_id",
 		r.sqlPayloadJSONText("clarification.startedAt")+" AS clarification_started_at",
+		r.sqlPayloadJSONText("sopMode")+" AS sop_mode",
+		r.sqlPayloadJSONText("repositoryId")+" AS repository_id",
+		r.sqlPayloadJSONText("repositoryIds")+" AS repository_ids",
+		r.sqlPayloadJSONText("conversationSessionId")+" AS conversation_session_id",
+		r.sqlPayloadJSONText("deliveryUpdatedAt")+" AS delivery_updated_at",
+		r.sqlPayloadJSONText("externalRef.externalState")+" AS external_state",
 		r.sqlPayloadJSONText("deliveryState")+" AS delivery_state",
 		r.sqlPayloadJSONText("deliveryMrUrl")+" AS delivery_mr_url",
 		r.sqlPayloadJSONText("deliveryMrState")+" AS delivery_mr_state",
@@ -52,19 +64,26 @@ func (r *IssuesRepo) IssueAnalyticsViews() []domain.Issue {
 	out := make([]domain.Issue, 0, len(rows))
 	for _, row := range rows {
 		issue := domain.Issue{
-			ID:              row.ID,
-			ProjectID:       row.ProjectID,
-			Title:           row.Title,
-			Status:          row.Status,
-			Kind:            row.Kind,
-			Source:          row.Source,
-			TapdID:          strings.TrimSpace(row.TapdID),
-			WorkflowID:      row.WorkflowID,
-			DeliveryState:   strings.TrimSpace(row.DeliveryState),
-			DeliveryMRURL:   strings.TrimSpace(row.DeliveryMRURL),
-			DeliveryMRState: strings.TrimSpace(row.DeliveryMRState),
-			CreatedAt:       row.CreatedAt,
+			ID:                    row.ID,
+			ProjectID:             row.ProjectID,
+			Title:                 row.Title,
+			Status:                row.Status,
+			Kind:                  row.Kind,
+			Source:                row.Source,
+			TapdID:                strings.TrimSpace(row.TapdID),
+			WorkflowID:            row.WorkflowID,
+			SOPMode:               row.SOPMode,
+			RepositoryID:          row.RepositoryID,
+			ConversationSessionID: row.ConversationSessionID,
+			DeliveryState:         strings.TrimSpace(row.DeliveryState),
+			DeliveryMRURL:         strings.TrimSpace(row.DeliveryMRURL),
+			DeliveryMRState:       strings.TrimSpace(row.DeliveryMRState),
+			CreatedAt:             row.CreatedAt,
 		}
+		if row.RepositoryIDs != "" {
+			_ = jsonUnmarshal([]byte(row.RepositoryIDs), &issue.RepositoryIDs)
+		}
+		issue.DeliveryUpdatedAt, _ = time.Parse(time.RFC3339Nano, row.DeliveryUpdatedAt)
 		if row.DeliveryMRs != "" {
 			_ = jsonUnmarshal([]byte(row.DeliveryMRs), &issue.DeliveryMRs)
 		}
@@ -76,15 +95,15 @@ func (r *IssuesRepo) IssueAnalyticsViews() []domain.Issue {
 		}
 		extID := strings.TrimSpace(row.ExternalID)
 		extURL := strings.TrimSpace(row.ExternalURL)
-		if extID != "" || extURL != "" {
-			issue.ExternalRef = &domain.ExternalRef{Source: issue.Source, ExternalID: extID, ExternalURL: extURL}
+		if extID != "" || extURL != "" || row.ExternalState != "" {
+			issue.ExternalRef = &domain.ExternalRef{Source: issue.Source, ExternalID: extID, ExternalURL: extURL, ExternalState: row.ExternalState}
 		}
 		out = append(out, issue)
 	}
 	if len(out) == 0 {
 		return nil
 	}
-	return out
+	return r.projectDesktopIssueStatuses(out)
 }
 
 func (r *IssuesRepo) Issues() []domain.Issue {

@@ -64,32 +64,3 @@ func (r *RunnersRepo) ClaimDesktopIssue(id string, runner domain.Runner, project
 		return nil
 	})
 }
-
-type DesktopClaimView struct {
-	IssueID       string    `json:"-"`
-	RunnerID      string    `json:"runnerId"`
-	RunnerName    string    `json:"runnerName"`
-	ClaimedAt     time.Time `json:"claimedAt"`
-	Status        string    `json:"status"`
-	DeliveryState string    `json:"deliveryState,omitempty"`
-}
-
-func (r *RunnersRepo) DesktopIssueClaims(issues []domain.Issue) (map[string]DesktopClaimView, error) {
-	out := map[string]DesktopClaimView{}
-	ids := make([]string, 0, len(issues))
-	for _, i := range issues {
-		ids = append(ids, i.ID)
-	}
-	for len(ids) > 0 {
-		n := min(len(ids), 500)
-		var claims []DesktopClaimView
-		if err := r.DB.Model(&DesktopDispatch{}).Where("issue_id IN ? AND claimed_at IS NOT NULL", ids[:n]).Find(&claims).Error; err != nil {
-			return nil, err
-		}
-		for _, c := range claims {
-			out[c.IssueID] = c
-		}
-		ids = ids[n:]
-	}
-	return out, nil
-}
