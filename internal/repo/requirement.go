@@ -41,7 +41,25 @@ func (r *AnalyticsRepo) RequirementSnapshot(issueID string) (domain.RequirementS
 		}
 	}
 	project, _ := r.projects.Project(issue.ProjectID)
-	return BuildRequirementSnapshot(issue, project, runs, tasks, workflows, time.Now().UTC()), true
+	claims, _ := r.issues.DesktopIssueClaims([]domain.Issue{issue})
+	claim := claims[issue.ID]
+	issue = ProjectDesktopIssueStatus(issue, claim)
+	snapshot := BuildRequirementSnapshot(issue, project, runs, tasks, workflows, time.Now().UTC())
+	if claim.RunnerID != "" && !claim.Historical {
+		switch issue.Status {
+		case "done":
+			snapshot.Overall.Status = "succeeded"
+		case "todo", "in_progress":
+			snapshot.Overall.Status = "active"
+		case "in_review":
+			snapshot.Overall.Status = "waiting"
+		case "blocked":
+			snapshot.Overall.Status = "attention"
+		case "cancelled":
+			snapshot.Overall.Status = "closed"
+		}
+	}
+	return snapshot, true
 }
 
 func BuildRequirementSnapshot(issue domain.Issue, project domain.Project, runs []domain.Run, tasks []domain.Task, workflows map[string]domain.WorkflowDefinition, now time.Time) domain.RequirementSnapshot {

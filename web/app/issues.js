@@ -343,9 +343,9 @@ function issueKanbanCard(i){
   const stage=issueCurrentStage(i);
   const progress=issueListProgress(i,run,w);
   const key=issueKeyLabel(i);
-  const convo=conversationIssueProgress(i,run);
+  const customProgress=desktopIssueProgress(i)||conversationIssueProgress(i,run);
   // 对话工作区在会话删除后会被取消，那不是失败。
-  const isFailed=!conversationWorkspaceIssue(i,run)&&Boolean(run&&(['failed','cancelled'].includes(run.status)||issueHasFailedNode(run)));
+  const isFailed=stage.key==='attention'||!conversationWorkspaceIssue(i,run)&&Boolean(run&&(['failed','cancelled'].includes(run.status)||issueHasFailedNode(run)));
   const needsConfirm=clarificationNeedsConfirm(i);
   const cardTone=needsConfirm?' needs-confirm':(isFailed?' needs-attention':'');
   return `<article class="kanban-card${cardTone}" draggable="${issueProjectWritable(i.projectId)}" data-id="${escapeHTML(i.id)}">
@@ -355,7 +355,7 @@ function issueKanbanCard(i){
       ${issuePriorityMarkup(i.priority)}
       <span class="kanban-stage ${stage.key}" title="${escapeHTML(stage.hint||'')}">${issueStageBadge(stage)}</span>
     </div>
-    ${convo?`<div class="kanban-card-progress${convo.done?' done':convo.ended?' ended':''}" title="${escapeHTML(convo.title)}"><span>${escapeHTML(convo.text)}</span><div class="issue-progress-track"><i style="width:${convo.width}%"></i></div></div>`:`<div class="kanban-card-progress${progress.pct>=100&&!isFailed?' done':''}"><span>${progress.done}/${progress.total||'—'} · ${progress.pct}%</span><div class="issue-progress-track"><i style="width:${progress.pct}%"></i></div></div>`}
+    ${customProgress?`<div class="kanban-card-progress${customProgress.done?' done':customProgress.ended?' ended':''}" title="${escapeHTML(customProgress.title)}"><span>${escapeHTML(customProgress.text)}</span><div class="issue-progress-track"><i style="width:${customProgress.width}%"></i></div></div>`:`<div class="kanban-card-progress${progress.pct>=100&&!isFailed?' done':''}"><span>${progress.done}/${progress.total||'—'} · ${progress.pct}%</span><div class="issue-progress-track"><i style="width:${progress.pct}%"></i></div></div>`}
     <div class="kanban-card-actions">${issueActionButtons(i)}</div>
   </article>`;
 }
@@ -420,7 +420,7 @@ function issueStageTone(stage){
   if(key==='clarifying')return {tone:'warn',icon:'user-hold'};
   if(key==='prerequisites')return {tone:'warn',icon:'clock'};
   if(key==='attention')return {tone:'error',icon:'alert'};
-  if(key==='closed')return ['已完成','交付闭环','MR 已合入','已合入基线'].includes(label)?{tone:'success',icon:'check'}:{tone:'neutral',icon:'close'};
+  if(key==='closed')return stage.accepted||['已完成','交付闭环','MR 已合入','已合入基线'].includes(label)?{tone:'success',icon:'check'}:{tone:'neutral',icon:'close'};
   return {tone:'neutral',icon:'circle'};
 }
 function issueStageBadge(stage){
@@ -561,18 +561,18 @@ function issueRow(i){
   const {project:p,run,workflow:w}=issueExecution(i),boundRepos=(state.data.repositories||[]).filter(x=>(i.repositoryIds||[]).includes(x.id)||x.id===i.repositoryId||(!((i.repositoryIds||[]).length||i.repositoryId)&&x.id===p?.defaultRepositoryId)),issueRepos=[boundRepos.find(x=>x.id===i.repositoryId),...boundRepos.filter(x=>x.id!==i.repositoryId)].filter(Boolean),repo=issueRepos[0],repoLabel=issueRepos.length>1?lfT(`${repo?.name||'未绑定'} 等${issueRepos.length}个`,`${repo?.name||'Unbound'} +${issueRepos.length-1}`):repo?.name||'未绑定',health=issueRunHealth(i),stage=issueCurrentStage(i),progress=issueListProgress(i,run,w);
   const sop=issueSOPLabel(i);
   const laneDots=issueLaneDots(i);
-  const convo=conversationIssueProgress(i,run);
-  const isFailed=!conversationWorkspaceIssue(i,run)&&Boolean(run&&(['failed','cancelled'].includes(run.status)||issueHasFailedNode(run)));
+  const customProgress=desktopIssueProgress(i)||conversationIssueProgress(i,run);
+  const isFailed=stage.key==='attention'||!conversationWorkspaceIssue(i,run)&&Boolean(run&&(['failed','cancelled'].includes(run.status)||issueHasFailedNode(run)));
   const needsConfirm=clarificationNeedsConfirm(i);
   let progressText=`${progress.pct}%`;
   let progressCls='';
   let progressTitle=`${progress.done}/${progress.total||0} 节点`;
   let trackWidth=progress.pct;
-  if(convo){
-    progressText=convo.text;
-    progressCls=convo.done?' done':convo.ended?' ended':'';
-    trackWidth=convo.width;
-    progressTitle=convo.title;
+  if(customProgress){
+    progressText=customProgress.text;
+    progressCls=customProgress.done?' done':customProgress.ended?' ended':'';
+    trackWidth=customProgress.width;
+    progressTitle=customProgress.title;
   }else if(isFailed){
     progressText='失败';
     progressCls=' fail';

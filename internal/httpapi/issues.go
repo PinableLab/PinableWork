@@ -157,13 +157,7 @@ func (h issuesHandlers) issues(c *gin.Context) {
 	r := c.Request
 	if r.Method == http.MethodGet {
 		h.tasks.syncTasks()
-		items := filterIssues(h.repo.Issues(), issueListQuery{
-			ProjectID: strings.TrimSpace(c.Query("projectId")),
-			Status:    strings.TrimSpace(c.Query("status")),
-			Source:    strings.TrimSpace(c.Query("source")),
-			Q:         strings.TrimSpace(c.Query("q")),
-			Assignee:  strings.TrimSpace(c.Query("assignee")),
-		})
+		items := h.repo.Issues()
 		if allowedProjects, restricted := h.visibleProjectIDSet(r); restricted {
 			visible := make([]domain.Issue, 0, len(items))
 			for _, item := range items {
@@ -173,6 +167,21 @@ func (h issuesHandlers) issues(c *gin.Context) {
 			}
 			items = visible
 		}
+		claims, err := h.repo.DesktopIssueClaims(items)
+		if err != nil {
+			respond(c, err)
+			return
+		}
+		for i := range items {
+			items[i] = repo.ProjectDesktopIssueStatus(items[i], claims[items[i].ID])
+		}
+		items = filterIssues(items, issueListQuery{
+			ProjectID: strings.TrimSpace(c.Query("projectId")),
+			Status:    strings.TrimSpace(c.Query("status")),
+			Source:    strings.TrimSpace(c.Query("source")),
+			Q:         strings.TrimSpace(c.Query("q")),
+			Assignee:  strings.TrimSpace(c.Query("assignee")),
+		})
 		// The list keeps the compact audit summaries. Full field values are
 		// only needed by the detail drawer.
 		for index := range items {
@@ -183,7 +192,7 @@ func (h issuesHandlers) issues(c *gin.Context) {
 			items[index].Operations = operations
 		}
 		if _, ok := c.GetQuery("limit"); !ok {
-			views, err := h.issueDeletionViews(items)
+			views, err := h.issueDeletionViewsWithClaims(items, claims)
 			if err != nil {
 				respond(c, err)
 				return
@@ -222,7 +231,7 @@ func (h issuesHandlers) issues(c *gin.Context) {
 		if page == nil {
 			page = []domain.Issue{}
 		}
-		views, err := h.issueDeletionViews(page)
+		views, err := h.issueDeletionViewsWithClaims(page, claims)
 		if err != nil {
 			respond(c, err)
 			return

@@ -99,4 +99,35 @@ assert.strictEqual(ctx.issueKeyColumnWidth([{ key: 'AF-1036' }]), '96px');
 assert.strictEqual(ctx.issueKeyColumnWidth([{ key: '1010000000100012345' }]), '120px');
 assert.strictEqual(ctx.issueKeyColumnWidth([{ key: '10100000001000123456789012' }]), '120px');
 
+// Desktop receipts supply the execution badge and progress without inventing LOOP nodes.
+const cReceipt = { runnerId: 'device', claimedAt: '2026-12-10T08:00:00Z' };
+ctx.lfT = zh => zh;
+ctx.issueWithoutSOP = issue => issue.sopMode === 'none';
+vm.runInContext(slice('function issueCurrentDesktopClaim(', 'function triggerSOPButton('), ctx);
+const acceptedIssue = { id: 'accepted', status: 'done', sopMode: 'none', desktopClaim: { ...cReceipt, deliveryState: 'accepted', status: 'succeeded' } };
+const acceptedStage = ctx.desktopClaimStage(acceptedIssue.desktopClaim);
+assert.strictEqual(acceptedStage.label, 'Desktop · 已验收');
+assert.strictEqual(ctx.issueStageTone(acceptedStage).tone, 'success');
+assert.strictEqual(ctx.desktopIssueProgress(acceptedIssue).width, 100);
+const queuedIssue = { ...acceptedIssue, status: 'todo', desktopClaim: { ...cReceipt, deliveryState: 'queued', status: 'running' } };
+assert.strictEqual(ctx.desktopIssueProgress(queuedIssue).text, '—');
+assert.strictEqual(ctx.desktopClaimStage(queuedIssue.desktopClaim).key, 'active');
+const failedIssue = { ...acceptedIssue, status: 'blocked', desktopClaim: { ...cReceipt, deliveryState: 'failed', status: 'failed' } };
+assert.strictEqual(ctx.issueStageTone(ctx.desktopClaimStage(failedIssue.desktopClaim)).tone, 'error');
+const waitingIssue = { ...acceptedIssue, status: 'in_review', desktopClaim: { ...cReceipt, deliveryState: 'awaiting_acceptance', status: 'running' } };
+assert.strictEqual(ctx.desktopClaimStage(waitingIssue.desktopClaim).key, 'waiting');
+assert.strictEqual(ctx.desktopIssueProgress(waitingIssue).done, false);
+const cancelledIssue = { ...acceptedIssue, status: 'cancelled', desktopClaim: { ...cReceipt, deliveryState: 'cancelled', status: 'failed' } };
+assert.strictEqual(ctx.desktopClaimStage(cancelledIssue.desktopClaim).key, 'closed');
+assert.strictEqual(ctx.desktopIssueProgress({ ...acceptedIssue, status: 'closed', desktopClaim: { ...acceptedIssue.desktopClaim, historical: true } }), null);
+
+ctx.issueStatuses = [['backlog'], ['todo'], ['in_review'], ['done'], ['blocked']];
+ctx.issueStatusLabel = x => x;
+ctx.issueKanbanCard = issue => '<article>'+issue.id+'</article>';
+vm.runInContext(slice('function renderIssueKanban(', 'let kanbanDragMoved='), ctx);
+const desktopBoard = ctx.renderIssueKanban([acceptedIssue, { ...failedIssue, id: 'failed' }, { ...waitingIssue, id: 'review' }]);
+assert.match(desktopBoard, /data-status="done"[^]*?<article>accepted<\/article>\s*<\/div>\s*<\/section>/);
+assert.match(desktopBoard, /data-status="blocked"[^]*?<article>failed<\/article>\s*<\/div>\s*<\/section>/);
+assert.doesNotMatch(desktopBoard.split('data-status="todo"')[0], /<article>accepted/);
+
 console.log('issues list markup ok');

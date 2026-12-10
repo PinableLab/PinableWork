@@ -281,7 +281,12 @@ function issueHasFailedNode(run){
 function issueRunHealth(i){
   const {task,run}=issueExecution(i);
   if(issueExecutionBlocked(i))return'closed';
-  if(issueTrackerClosed(i))return'closed';
+  if(issueTrackerClosed(i)||i.status==='cancelled')return'closed';
+  const claim=issueCurrentDesktopClaim(i);
+  if(claim){
+    const key=desktopClaimStage(claim).key;
+    return key==='waiting'?'active':key==='not_started'?'not_started':key;
+  }
   if(conversationWorkspaceIssue(i,run))return deliveryLocked(i)||conversationIssueStage(i).key==='closed'?'closed':'active';
   if(run&&['queued','running','waiting'].includes(run.status))return'active';
   if(isGhostRun(run))return'active';
@@ -345,7 +350,7 @@ function issueOutcome(i){
   if(issueTrackerClosed(i)&&!issueMergedDelivery(i))return{key:'closed',short:'已关闭',title:gongfengIssueClosed(i)?'工蜂已关闭':'外部工作项已关闭',body:'请先在外部系统重新打开工作项，等待状态同步后再执行。'};
   if(deliveryLocked(i)){const label=deliveryLockedLabel(i);const short=label==='MR 已合入'?'已合入':label==='已合入基线'?'已合入基线':label==='关闭'?'关闭':'已交付';return{key:'closed',short,title:label,body:label==='MR 已合入'?'关联 MR 已合入默认分支。如需继续修改，请用重新触发再开一条 LOOP。':label==='已合入基线'?'关联 MR 已合入集成分支，尚未进默认分支。如需继续修改，请用重新触发再开一条 LOOP。':label==='关闭'?'需求已关闭。如需继续修改或执行，请用重新触发再开一条 LOOP。':'LOOP 已全部通过。如需继续修改，请用重新触发再开一条 LOOP。'};}
   if((i.status||'')==='done')return{key:'closed',short:stage.label==='交付闭环'?'已交付':'已完成',title:stage.label==='交付闭环'?'交付闭环':'需求已完成',body:stage.label==='交付闭环'?'LOOP 已全部通过。如需继续修改，请先重新打开后再触发新的 LOOP。':'需求已完成。'};
-  if(issueWithoutSOP(i)&&i.desktopClaim)return{key:stage.key,short:stage.label,title:stage.label,body:stage.hint};
+  if(issueCurrentDesktopClaim(i))return{key:stage.key,short:stage.label,title:stage.label,body:stage.hint};
   if(clarificationNeedsConfirm(i)){
     return{key:'confirm',short:'待确认',title:'请确认澄清结论并写回原单',body:'结论已追加到平台说明。确认写回原单（追加评论）后，即可开始触发需求执行 LOOP。'};
   }
@@ -514,10 +519,35 @@ function retriggerButton(issue,run,{ghost=false,cls}={}){
   const klass=cls||(ghost?'button ghost small':'button primary small');
   return `<button type="button" class="${klass}" data-retrigger-issue="${escapeHTML(issue.id)}" title="整条 LOOP 从头再开一条新运行，旧记录保留">重新触发</button>`;
 }
+function issueCurrentDesktopClaim(issue){
+  return issueWithoutSOP(issue)&&issue.desktopClaim&&!issue.desktopClaim.historical?issue.desktopClaim:null;
+}
 function desktopClaimStage(c){
-  const labels={claimed:'已接取',draft:'草稿',ready:'就绪',queued:'排队中',running:'执行中',blocked:'已阻塞',revision_required:'待修改',awaiting_acceptance:'待验收',accepted:'已验收',failed:'失败',cancelled:'已取消',rolled_back:'已回滚',archived:'已归档',succeeded:'已完成'};
-  const label=labels[c.deliveryState||c.status]||c.status;
-  return {key:c.status==='failed'?'failed':c.status==='succeeded'?'closed':'active',label:'Desktop · '+label,hint:[c.runnerName,c.runnerId,new Date(c.claimedAt).toLocaleString(),label].filter(Boolean).join(' · ')};
+  const states={
+    claimed:['not_started','已接取','Claimed'],
+    draft:['not_started','草稿','Draft'],
+    ready:['not_started','就绪','Ready'],
+    queued:['active','排队中','Queued'],
+    running:['active','执行中','Running'],
+    blocked:['attention','已阻塞','Blocked'],
+    revision_required:['attention','待修改','Needs revision'],
+    awaiting_acceptance:['waiting','待验收','Awaiting acceptance'],
+    accepted:['closed','已验收','Accepted'],
+    failed:['attention','失败','Failed'],
+    cancelled:['closed','已取消','Cancelled'],
+    rolled_back:['attention','已回滚','Rolled back'],
+    archived:['closed','已归档','Archived'],
+    succeeded:['waiting','待验收','Awaiting acceptance'],
+  };
+  const [key,zh,en]=states[c.deliveryState||c.status]||['not_started','状态未知','Unknown'];
+  const label=lfT(zh,en);
+  return {key,label:'Desktop · '+label,hint:[c.runnerName,c.runnerId,new Date(c.claimedAt).toLocaleString(),label].filter(Boolean).join(' · '),accepted:c.deliveryState==='accepted'};
+}
+function desktopIssueProgress(issue){
+  const claim=issueCurrentDesktopClaim(issue);
+  if(!claim)return null;
+  const stage=desktopClaimStage(claim);
+  return {text:stage.accepted?'100%':'—',width:stage.accepted?100:0,done:stage.accepted,title:stage.label};
 }
 function desktopClaimBadge(c){return '<span class="hui-badge" title="'+escapeHTML(desktopClaimStage(c).hint)+'"><span class="hui-badge-label">Desktop 已接取</span></span>'}
 function triggerSOPButton(issue,{ghost=false,cls='button primary small',text='触发'}={}){
@@ -724,11 +754,13 @@ function issueNestedWaitingStage(i){
   return null;
 }
 function issueCurrentStage(i){
-  if(issueWithoutSOP(i)&&i.desktopClaim)return desktopClaimStage(i.desktopClaim);
   const {task,run,workflow}=issueExecution(i);
   if(issueManuallyClosed(i))return{key:'closed',label:'已关闭',hint:'需求已手动关闭，重新打开后才可再次触发 LOOP'};
   if(issueTrackerClosed(i)&&!issueMergedDelivery(i))return{key:'closed',label:gongfengIssueClosed(i)?'工蜂已关闭':'已关闭',hint:'外部工作项已关闭'};
   if(deliveryLocked(i))return{key:'closed',label:deliveryLockedLabel(i),hint:'重新打开后才可再次触发 LOOP'};
+  const claim=issueCurrentDesktopClaim(i);
+  if(claim)return desktopClaimStage(claim);
+  if(i.status==='cancelled')return{key:'closed',label:lfT('已取消','Cancelled'),hint:lfT('需求已取消','Requirement cancelled')};
   if(conversationWorkspaceIssue(i,run))return conversationIssueStage(i);
   if(!run){
     if(issueClarifying(i.id))return{key:'active',label:'澄清分析中',hint:'关闭网页也不会中断，完成后可回来查看'};

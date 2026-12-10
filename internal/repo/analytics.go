@@ -117,7 +117,7 @@ func (r *AnalyticsRepo) analyticsWithRuns(filter domain.AnalyticsFilter, prefetc
 			func() error { agentList = r.catalog.Agents(); return nil },
 			func() error { executorList = r.catalog.Executors(); return nil },
 			func() error { workflowList = r.catalog.Workflows(); return nil },
-			func() error { issueList = r.issues.Issues(); return nil },
+			func() error { issueList = r.issues.projectDesktopIssueStatuses(r.issues.Issues()); return nil },
 			func() error {
 				if prefetched != nil {
 					// Runs are priced and given snapshots in place below; copy so a

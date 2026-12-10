@@ -17,14 +17,21 @@ type issueDeletionView struct {
 }
 
 func (h issuesHandlers) issueDeletionViews(issues []domain.Issue) ([]issueDeletionView, error) {
-	states, err := h.repo.IssueDeletionStates(issues)
+	claims, err := h.repo.DesktopIssueClaims(issues)
 	if err != nil {
 		return nil, err
 	}
+	for i := range issues {
+		issues[i] = repo.ProjectDesktopIssueStatus(issues[i], claims[issues[i].ID])
+	}
+	return h.issueDeletionViewsWithClaims(issues, claims)
+}
+
+func (h issuesHandlers) issueDeletionViewsWithClaims(issues []domain.Issue, claims map[string]repo.DesktopClaimView) ([]issueDeletionView, error) {
 	if issues == nil {
 		return nil, nil
 	}
-	claims, err := h.repo.DesktopIssueClaims(issues)
+	states, err := h.repo.IssueDeletionStates(issues)
 	if err != nil {
 		return nil, err
 	}
