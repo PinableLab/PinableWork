@@ -519,7 +519,7 @@ function desktopClaimStage(c){
   const label=labels[c.deliveryState||c.status]||c.status;
   return {key:c.status==='failed'?'failed':c.status==='succeeded'?'closed':'active',label:'Desktop · '+label,hint:[c.runnerName,c.runnerId,new Date(c.claimedAt).toLocaleString(),label].filter(Boolean).join(' · ')};
 }
-function desktopClaimBadge(c){return '<span class="hui-badge" title="'+escapeHTML(desktopClaimStage(c).hint)+'"><span class="hui-badge-label">Desktop 已接取</span></span>'}
+function desktopClaimBadge(c){return '<span class="hui-badge" title="'+escapeHTML(desktopClaimStage(c).hint)+'"><span class="hui-badge-label">'+escapeHTML(c.status==='failed'||c.status==='succeeded'?desktopClaimStage(c).label:'Desktop 已接取')+'</span></span>'}
 function triggerSOPButton(issue,{ghost=false,cls='button primary small',text='触发'}={}){
   if(!issueProjectWritable(issue.projectId))return '';
   if(issueWithoutSOP(issue)&&issue.desktopClaim)return desktopClaimBadge(issue.desktopClaim);
@@ -533,7 +533,7 @@ function issueActionButtons(i){
   if(!issueProjectWritable(i.projectId))return `<button type="button" class="issue-act" data-open-issue="${escapeHTML(i.id)}">查看</button>`;
   const {task,run}=issueExecution(i),stage=issueCurrentStage(i),health=issueRunHealth(i);
   const more=`<button type="button" class="issue-act-more" data-issue-menu="${escapeHTML(i.id)}" title="更多操作" aria-label="更多操作"><svg class="agent-icon harness-icon" data-icon="more-horizontal" width="16" height="16" aria-hidden="true" focusable="false"></svg></button>`;
-  if(issueWithoutSOP(i)&&i.desktopClaim)return desktopClaimBadge(i.desktopClaim)+more;
+  if(issueWithoutSOP(i)&&i.desktopClaim)return (i.desktopClaim.status==='failed'? `<button type="button" class="issue-act danger" data-open-issue="${escapeHTML(i.id)}" data-dtab="sop">${i.desktopClaim.deliveryState==='failed'?lfT('查看失败','View failure'):lfT('查看状态','View status')}</button>`:desktopClaimBadge(i.desktopClaim))+more;
   // 对话工作区没有节点，查看打开需求详情里的对话交付，而不是空的运行页。
   if(conversationWorkspaceIssue(i,run))return `<button type="button" class="issue-act" data-open-issue="${escapeHTML(i.id)}" data-dtab="sop">查看</button>${more}`;
   if(issueManuallyClosed(i)||deliveryLocked(i)||issueTrackerClosed(i))return `${run?`<button type="button" class="issue-act" data-view-run="${escapeHTML(run.id)}">查看</button>`:''}${more}`;

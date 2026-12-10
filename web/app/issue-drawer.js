@@ -1031,7 +1031,9 @@ function deliveryPane(issue,data){
 function noSOPPaneHTML(issue){
   if(issue.desktopClaim){
     const c=issue.desktopClaim,s=desktopClaimStage(c);
-    return '<div class="detail-section"><div class="issue-outcome"><b>Desktop 已接取</b><p>'+escapeHTML(c.runnerName||c.runnerId)+' · '+escapeHTML(c.runnerId)+'</p><p>接取时间：'+escapeHTML(new Date(c.claimedAt).toLocaleString())+'</p><p>执行状态：'+escapeHTML(s.label)+'</p></div></div>';
+    const heading=c.status==='failed'||c.status==='succeeded'?s.label:'Desktop 已接取';
+    const recovery=c.status==='failed'&&c.deliveryState==='failed'?'<p>'+escapeHTML(lfT('请在原接取设备的 PinableDesktop 中查看失败原因，并重试原交付。如果已经删除本地交付，Work 会保留这条需求，不会自动重新派发。','View the error and retry the original delivery in PinableDesktop on the device that claimed it. If the local delivery was deleted, Work keeps the issue and does not dispatch it again automatically.'))+'</p>':'';
+    return '<div class="detail-section"><div class="issue-outcome"><b>'+escapeHTML(heading)+'</b><p>'+escapeHTML(c.runnerName||c.runnerId)+' · '+escapeHTML(c.runnerId)+'</p><p>接取时间：'+escapeHTML(new Date(c.claimedAt).toLocaleString())+'</p><p>执行状态：'+escapeHTML(s.label)+'</p>'+recovery+'</div></div>';
   }
   const opts=runnableWorkflowOptions();
   const blocked=issueExecutionBlocked(issue);
@@ -1041,6 +1043,7 @@ function noSOPPaneHTML(issue){
   return `<div class="detail-section"><div class="issue-outcome conv-outcome"><span class="conv-outcome-kicker">不使用 LOOP</span><b>这条需求不走 LOOP</b><p>在对话里澄清需求、直接改代码；定时任务不会自动认领它。</p><div class="issue-outcome-actions"><button class="button primary small" data-chat-issue="${escapeHTML(issue.id)}">去对话处理</button></div></div></div><div class="detail-section"><h3>改为按 LOOP 交付<span class="sub">绑定后这条需求按 LOOP 跟进，也会参与定时触发</span></h3>${picker}</div>`;
 }
 function sopPane(issue,data){
+  if(issueWithoutSOP(issue)&&issue.desktopClaim)return noSOPPaneHTML(issue);
   if(conversationWorkspaceIssue(issue,data.run))return conversationDeliveryHTML(issue,data);
   if(issueWithoutSOP(issue))return noSOPPaneHTML(issue);
   const snap=data.requirement||{};

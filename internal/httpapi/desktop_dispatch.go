@@ -69,13 +69,21 @@ func (h *runnersHandlers) desktopInbox(c *gin.Context) {
 		c.Status(403)
 		return
 	}
+	var in struct {
+		IncludeRetryableFailed bool `json:"includeRetryableFailed"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1024))
+	if err := dec.Decode(&in); err != io.EOF && (err != nil || dec.Decode(new(any)) != io.EOF) {
+		c.JSON(400, gin.H{"error": "无效的桌面收件箱请求"})
+		return
+	}
 	var ids []string
 	for _, p := range h.repo.Projects() {
 		if p.HasWritableMember(r.OwnerUserID) {
 			ids = append(ids, p.ID)
 		}
 	}
-	items, err := h.repo.DesktopInbox(r.ID, r.OwnerUserID, ids)
+	items, err := h.repo.DesktopInbox(r.ID, r.OwnerUserID, ids, in.IncludeRetryableFailed)
 	if err != nil {
 		c.Status(500)
 		return
