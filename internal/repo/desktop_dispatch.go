@@ -24,12 +24,19 @@ type DesktopDispatch struct {
 }
 
 func (r *RunnersRepo) CreateDesktopDispatch(d *DesktopDispatch) error { return r.DB.Create(d).Error }
-func (r *RunnersRepo) DesktopInbox(runnerID string, owner int64, projects []string) ([]DesktopDispatch, error) {
+func (r *RunnersRepo) DesktopInbox(runnerID string, owner int64, projects []string, includeRetryableFailed bool) ([]DesktopDispatch, error) {
 	items := []DesktopDispatch{}
 	if len(projects) == 0 {
 		return items, nil
 	}
-	err := r.DB.Where("engine = '' AND runner_id = ? AND assignee_id = ? AND project_id IN ? AND status IN ?", runnerID, owner, projects, []string{"pending", "claimed", "running"}).Order("created_at, id").Find(&items).Error
+	q := r.DB.Where("engine = '' AND runner_id = ? AND assignee_id = ? AND project_id IN ?", runnerID, owner, projects)
+	active := []string{"pending", "claimed", "running"}
+	if includeRetryableFailed {
+		q = q.Where("(status IN ? OR (status='failed' AND delivery_state='failed' AND delivery_id<>'' AND delivery_version>0))", active)
+	} else {
+		q = q.Where("status IN ?", active)
+	}
+	err := q.Order("created_at, id").Find(&items).Error
 	if err != nil {
 		return nil, err
 	}

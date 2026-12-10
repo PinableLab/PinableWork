@@ -33,12 +33,12 @@ func TestDesktopInboxIsScopedAndPersistent(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
-		items, err := s.DesktopInbox("mine", 2, []string{"allowed"})
+		items, err := s.DesktopInbox("mine", 2, []string{"allowed"}, false)
 		if err != nil || len(items) != 1 || items[0].ID != "one" || items[0].Prompt != base.Prompt {
 			t.Fatalf("unexpected inbox: %v %v", items, err)
 		}
 	}
-	items, err := s.DesktopInbox("mine", 2, nil)
+	items, err := s.DesktopInbox("mine", 2, nil, false)
 	if err != nil || len(items) != 0 {
 		t.Fatalf("revoked inbox: %v %v", items, err)
 	}

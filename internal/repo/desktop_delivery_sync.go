@@ -22,7 +22,11 @@ func (r *RunnersRepo) SyncDesktopDelivery(d DesktopDispatch, id, state string, v
 	default:
 		return "", ErrDispatchConflict
 	}
-	q := r.DB.Model(&DesktopDispatch{}).Where("id=? AND runner_id=? AND assignee_id=? AND engine='' AND status IN ? AND (delivery_id IS NULL OR delivery_id='' OR delivery_id=?) AND (delivery_version IS NULL OR delivery_version < ?)", d.ID, d.RunnerID, d.AssigneeID, []string{"claimed", "running"}, id, version).Updates(map[string]any{"delivery_id": id, "delivery_version": version, "delivery_state": state, "status": next})
+	q := r.DB.Model(&DesktopDispatch{}).
+		Where("id=? AND runner_id=? AND assignee_id=? AND project_id=? AND repository_id=? AND engine=''", d.ID, d.RunnerID, d.AssigneeID, d.ProjectID, d.RepositoryID).
+		Where("((status IN ? AND (delivery_id IS NULL OR delivery_id='' OR delivery_id=?)) OR (status='failed' AND delivery_state='failed' AND delivery_id=?))", []string{"claimed", "running"}, id, id).
+		Where("(delivery_version IS NULL OR delivery_version < ?)", version).
+		Updates(map[string]any{"delivery_id": id, "delivery_version": version, "delivery_state": state, "status": next})
 	if q.Error != nil {
 		return "", q.Error
 	}
@@ -33,7 +37,7 @@ func (r *RunnersRepo) SyncDesktopDelivery(d DesktopDispatch, id, state string, v
 	if e != nil {
 		return "", e
 	}
-	if current.DeliveryID == id && current.DeliveryState == state && current.DeliveryVersion == version {
+	if current.ProjectID == d.ProjectID && current.RepositoryID == d.RepositoryID && current.DeliveryID == id && current.DeliveryState == state && current.DeliveryVersion == version {
 		return current.Status, nil
 	}
 	return "", fmt.Errorf("%w: stale or conflicting delivery snapshot", ErrDispatchConflict)

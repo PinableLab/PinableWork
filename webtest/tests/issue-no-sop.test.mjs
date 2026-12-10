@@ -58,3 +58,23 @@ test('no-LOOP requirements go to the chat and run a LOOP only when one is picked
   app.evaluate(`state.data.issues=[noSOPIssue];openIssueInChatById('iss-nosop')`);
   assert.equal(app.evaluate(`activeViewName()`), 'collaboration');
 });
+
+test('a failed Desktop delivery opens its failure status instead of showing claimed or offering a new dispatch', async (t) => {
+  const app = await loadApp();
+  t.after(app.close);
+  const inspect = (deliveryState) => JSON.parse(app.evaluate(`
+    var pid=state.projectFilter||state.data.projects[0].id;
+    var issue={id:'iss-failed',projectId:pid,conversationSessionId:'existing-session',sopMode:'none',status:'backlog',desktopClaim:{runnerId:'runner-mars',runnerName:'Mars',claimedAt:'2026-12-09T10:00:00Z',deliveryState:${JSON.stringify(deliveryState)},status:'failed'}};
+    JSON.stringify({actions:issueActionButtons(issue),trigger:triggerSOPButton(issue),pane:sopPane(issue,{run:null}),stage:issueCurrentStage(issue)});
+  `));
+  const failed = inspect('failed');
+  assert.match(failed.actions, /data-open-issue="iss-failed" data-dtab="sop">查看失败/);
+  assert.match(failed.trigger, /Desktop · 失败/);
+  assert.doesNotMatch(failed.actions + failed.trigger + failed.pane, /Desktop 已接取|data-chat-issue|data-dispatch-issue/);
+  assert.match(failed.pane, /重试原交付.*不会自动重新派发/);
+  assert.equal(failed.stage.key, 'failed');
+  const archived = inspect('archived');
+  assert.match(archived.actions, /查看状态/);
+  assert.match(archived.pane, /Desktop · 已归档/);
+  assert.doesNotMatch(archived.pane, /重试原交付/);
+});
